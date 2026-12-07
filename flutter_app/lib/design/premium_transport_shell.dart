@@ -3,28 +3,31 @@ import '../services/api_client.dart';
 import 'transport_theme.dart';
 import 'campus_illustration.dart';
 
-class PremiumDemoShell extends StatelessWidget {
-  const PremiumDemoShell({
+class PremiumTransportShell extends StatelessWidget {
+  const PremiumTransportShell({
     super.key,
     required this.role,
     required this.modules,
     required this.selected,
-    required this.viewState,
+    this.viewState,
     required this.navigationKey,
     required this.content,
-    required this.login,
+    required this.signedOut,
     required this.logout,
     required this.openModule,
-    required this.changeViewState,
+    this.changeViewState,
   });
   final TransportRole? role;
   final List<String> modules;
-  final String selected, viewState;
+  final String selected;
+  final String? viewState;
   final Object navigationKey;
   final WidgetBuilder content;
-  final ValueChanged<TransportRole> login;
-  final VoidCallback logout;
-  final ValueChanged<String> openModule, changeViewState;
+  final Widget signedOut;
+  final VoidCallback? logout;
+  final ValueChanged<String> openModule;
+  final ValueChanged<String>? changeViewState;
+  bool get demo => viewState != null;
   String get roleName =>
       role == null ? '' : role!.name[0].toUpperCase() + role!.name.substring(1);
   @override
@@ -73,7 +76,7 @@ class PremiumDemoShell extends StatelessWidget {
                       ),
                       const SizedBox(width: 9),
                       Text(
-                        'Demo $roleName',
+                        demo ? 'Demo $roleName' : roleName,
                         style: const TextStyle(
                           color: TransportColors.navy,
                           fontSize: 12,
@@ -82,11 +85,12 @@ class PremiumDemoShell extends StatelessWidget {
                     ],
                   ),
                 ),
-              TextButton.icon(
-                onPressed: logout,
-                icon: const Icon(Icons.logout_rounded, size: 17),
-                label: const Text('Logout'),
-              ),
+              if (logout != null)
+                TextButton.icon(
+                  onPressed: logout,
+                  icon: const Icon(Icons.logout_rounded, size: 17),
+                  label: Text(demo ? 'Logout' : 'Sign out'),
+                ),
               const SizedBox(width: 12),
             ],
           ],
@@ -97,10 +101,10 @@ class PremiumDemoShell extends StatelessWidget {
         ),
         body: Column(
           children: [
-            _demoBanner(context),
+            if (demo) _demoBanner(context),
             Expanded(
               child: role == null
-                  ? PremiumLogin(login: login)
+                  ? signedOut
                   : Row(
                       children: [
                         if (desktop) _sidebar(),
@@ -159,9 +163,11 @@ class PremiumDemoShell extends StatelessWidget {
                                           color: Color(0xff228965),
                                         ),
                                         const SizedBox(width: 6),
-                                        const Text(
-                                          'Local workspace',
-                                          style: TextStyle(
+                                        Text(
+                                          demo
+                                              ? 'Local workspace'
+                                              : 'Signed in',
+                                          style: const TextStyle(
                                             fontSize: 10,
                                             color: TransportColors.muted,
                                           ),
@@ -298,7 +304,7 @@ class PremiumDemoShell extends StatelessWidget {
                 items: ['Normal', 'Loading', 'Empty', 'Error']
                     .map((s) => DropdownMenuItem(value: s, child: Text(s)))
                     .toList(),
-                onChanged: (s) => changeViewState(s!),
+                onChanged: (s) => changeViewState!(s!),
               ),
             ),
         ],
@@ -412,30 +418,35 @@ class PremiumDemoShell extends StatelessWidget {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: Colors.white.withValues(alpha: .06)),
           ),
-          child: const Row(
+          child: Row(
             children: [
-              Icon(
+              const Icon(
                 Icons.shield_outlined,
                 size: 18,
                 color: TransportColors.gold,
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'A safe space to explore',
-                      style: TextStyle(
+                      demo ? 'A safe space to explore' : 'BRACU account',
+                      style: const TextStyle(
                         color: Color(0xffd8e3f1),
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(
-                      'Local data resets on refresh.',
-                      style: TextStyle(color: Color(0xff8fa5c1), fontSize: 9),
+                      demo
+                          ? 'Local data resets on refresh.'
+                          : 'Access follows your assigned role.',
+                      style: const TextStyle(
+                        color: Color(0xff8fa5c1),
+                        fontSize: 9,
+                      ),
                     ),
                   ],
                 ),
@@ -449,8 +460,27 @@ class PremiumDemoShell extends StatelessWidget {
 }
 
 class PremiumLogin extends StatelessWidget {
-  const PremiumLogin({super.key, required this.login});
-  final ValueChanged<TransportRole> login;
+  const PremiumLogin.demo({
+    super.key,
+    required ValueChanged<TransportRole> this.login,
+  }) : message = null,
+       loading = false,
+       signIn = null,
+       retry = null;
+
+  const PremiumLogin.authenticated({
+    super.key,
+    required this.message,
+    required this.loading,
+    required this.signIn,
+    required this.retry,
+  }) : login = null;
+
+  final ValueChanged<TransportRole>? login;
+  final String? message;
+  final bool loading;
+  final VoidCallback? signIn, retry;
+  bool get demo => login != null;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
@@ -480,9 +510,9 @@ class PremiumLogin extends StatelessWidget {
                 color: const Color(0xffedf2ff),
                 borderRadius: BorderRadius.circular(7),
               ),
-              child: const Text(
-                'EXPLORE YOUR WORKSPACE',
-                style: TextStyle(
+              child: Text(
+                demo ? 'EXPLORE YOUR WORKSPACE' : 'BRACU TRANSPORT',
+                style: const TextStyle(
                   fontSize: 8,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 1.2,
@@ -492,52 +522,69 @@ class PremiumLogin extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              'Local Demo Login',
+              demo ? 'Local Demo Login' : 'Sign in to BRACU Transport',
               style: Theme.of(context).textTheme.headlineMedium,
             ),
             const SizedBox(height: 10),
-            const Text(
-              'One connected platform. Choose your role to discover a better campus commute.',
-              style: TextStyle(
+            Text(
+              demo
+                  ? 'One connected platform. Choose your role to discover a better campus commute.'
+                  : message ??
+                        'Sign in with your authorized BRACU Google account.',
+              style: const TextStyle(
                 color: TransportColors.muted,
                 fontSize: 12,
                 height: 1.7,
               ),
             ),
             const SizedBox(height: 26),
-            for (final role in [
-              TransportRole.student,
-              TransportRole.driver,
-              TransportRole.authority,
-            ])
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _RoleOption(role: role, onTap: () => login(role)),
-              ),
-            const SizedBox(height: 14),
-            const Divider(height: 1),
-            const SizedBox(height: 18),
-            const Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.lock_outline_rounded,
-                  size: 14,
-                  color: TransportColors.muted,
+            if (demo) ...[
+              for (final role in [
+                TransportRole.student,
+                TransportRole.driver,
+                TransportRole.authority,
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _RoleOption(role: role, onTap: () => login!(role)),
                 ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'No Google login required. All records are synthetic and changes stay in this browser tab.',
-                    style: TextStyle(
-                      fontSize: 10,
-                      height: 1.7,
-                      color: TransportColors.muted,
+              const SizedBox(height: 14),
+              const Divider(height: 1),
+              const SizedBox(height: 18),
+              const Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 14,
+                    color: TransportColors.muted,
+                  ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'No Google login required. All records are synthetic and changes stay in this browser tab.',
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1.7,
+                        color: TransportColors.muted,
+                      ),
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ] else if (loading)
+              const Center(child: CircularProgressIndicator())
+            else ...[
+              FilledButton.icon(
+                onPressed: signIn,
+                icon: const Icon(Icons.login_rounded),
+                label: const Text('Sign in with Google'),
+              ),
+              TextButton(
+                onPressed: retry,
+                child: const Text('Check session / Retry'),
+              ),
+            ],
           ],
         ),
       );
@@ -743,3 +790,34 @@ class _RoleOption extends StatelessWidget {
     );
   }
 }
+
+List<String> transportModules(TransportRole? role) => switch (role) {
+  TransportRole.student => [
+    'Dashboard',
+    'Student Profile',
+    'Bus Booking',
+    'Booking History',
+    'Complaints',
+    'Feedback',
+    'Notifications',
+  ],
+  TransportRole.driver => [
+    'Dashboard',
+    'Driver Profile',
+    'Assigned Trips',
+    'Trip Schedule',
+    'Passenger List',
+    'Notifications',
+  ],
+  TransportRole.authority => [
+    'Dashboard',
+    'Bus Management',
+    'Route Management',
+    'Trip Management',
+    'Driver Management',
+    'Driver Assignment',
+    'Complaints Management',
+    'Notifications Management',
+  ],
+  null => [],
+};

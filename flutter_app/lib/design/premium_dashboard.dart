@@ -1,73 +1,95 @@
 import 'package:flutter/material.dart';
-import '../demo/demo_store.dart';
+import '../models/trip.dart';
 import '../services/api_client.dart';
 import 'transport_theme.dart';
+
+class DashboardData {
+  const DashboardData({
+    this.buses,
+    this.routes,
+    this.drivers,
+    this.tripCount,
+    this.bookings,
+    this.passengers,
+    this.departures,
+    this.profile = const {},
+  });
+
+  final int? buses, routes, drivers, tripCount, bookings, passengers;
+  final List<Trip>? departures;
+  final Map<String, String> profile;
+}
 
 class PremiumDashboardContent extends StatelessWidget {
   const PremiumDashboardContent({
     super.key,
-    required this.store,
+    required this.data,
+    this.demo = false,
     required this.role,
     required this.open,
   });
-  final DemoStore store;
+  final DashboardData data;
+  final bool demo;
+
+  String metricValue(int? value) => value?.toString() ?? 'Unavailable';
   final TransportRole role;
   final ValueChanged<String> open;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
-      final metrics = <({String label, String value, IconData icon, String hint})>[
-        (
-          label: 'Total buses',
-          value: '${store.tables['buses']!.length}',
-          icon: Icons.directions_bus_outlined,
-          hint: 'Connected campus fleet',
-        ),
-        (
-          label: role == TransportRole.authority
-              ? 'Total drivers'
-              : 'Connected routes',
-          value:
-              '${store.tables[role == TransportRole.authority ? 'drivers' : 'routes']!.length}',
-          icon: role == TransportRole.authority
-              ? Icons.badge_outlined
-              : Icons.alt_route_rounded,
-          hint: role == TransportRole.authority
-              ? 'People behind the journey'
-              : 'Your city, closer to campus',
-        ),
-        (
-          label: role == TransportRole.driver
-              ? 'Assigned trips'
-              : 'Scheduled trips',
-          value:
-              '${store.tables['trips']!.where((t) => role == TransportRole.driver ? t['driver_id'] == 1 : t['status'] == 'SCHEDULED').length}',
-          icon: Icons.calendar_month_outlined,
-          hint: role == TransportRole.driver
-              ? 'Your current assignments'
-              : 'Upcoming campus departures',
-        ),
-        (
-          label: role == TransportRole.student
-              ? 'My bookings'
-              : role == TransportRole.authority
-              ? 'Total routes'
-              : 'Booked passengers',
-          value: role == TransportRole.student
-              ? '${store.tables['bookings']!.where((b) => b['student_id'] == 1 && b['status'] == 'CONFIRMED').length}'
-              : role == TransportRole.authority
-              ? '${store.tables['routes']!.length}'
-              : '${store.tables['bookings']!.where((b) => b['status'] == 'CONFIRMED' && store.record('trips', b['trip_id'] as int)['driver_id'] == 1).fold<int>(0, (n, b) => n + (b['seats'] as int))}',
-          icon: role == TransportRole.authority
-              ? Icons.route_outlined
-              : Icons.confirmation_number_outlined,
-          hint: role == TransportRole.student
-              ? 'Your reserved demo journeys'
-              : role == TransportRole.authority
-              ? 'Routes across the city'
-              : 'Seats on your assigned trips',
-        ),
-      ];
+      final metrics =
+          <({String label, String value, IconData icon, String hint})>[
+            (
+              label: 'Total buses',
+              value: metricValue(data.buses),
+              icon: Icons.directions_bus_outlined,
+              hint: 'Connected campus fleet',
+            ),
+            (
+              label: role == TransportRole.authority
+                  ? 'Total drivers'
+                  : 'Connected routes',
+              value: metricValue(
+                role == TransportRole.authority ? data.drivers : data.routes,
+              ),
+              icon: role == TransportRole.authority
+                  ? Icons.badge_outlined
+                  : Icons.alt_route_rounded,
+              hint: role == TransportRole.authority
+                  ? 'People behind the journey'
+                  : 'Your city, closer to campus',
+            ),
+            (
+              label: role == TransportRole.driver
+                  ? 'Assigned trips'
+                  : 'Scheduled trips',
+              value: metricValue(data.tripCount),
+              icon: Icons.calendar_month_outlined,
+              hint: role == TransportRole.driver
+                  ? 'Your current assignments'
+                  : 'Upcoming campus departures',
+            ),
+            (
+              label: role == TransportRole.student
+                  ? 'My bookings'
+                  : role == TransportRole.authority
+                  ? 'Total routes'
+                  : 'Booked passengers',
+              value: metricValue(switch (role) {
+                TransportRole.student => data.bookings,
+                TransportRole.authority => data.routes,
+                TransportRole.driver => data.passengers,
+              }),
+              icon: role == TransportRole.authority
+                  ? Icons.route_outlined
+                  : Icons.confirmation_number_outlined,
+              hint: role == TransportRole.student
+                  ? 'Your reserved journeys'
+                  : role == TransportRole.authority
+                  ? 'Routes across the city'
+                  : 'Seats on your assigned trips',
+            ),
+          ];
       final columns = bounds.maxWidth >= 1000
           ? 4
           : bounds.maxWidth >= 540
@@ -300,7 +322,9 @@ class PremiumDashboardContent extends StatelessWidget {
               Text(
                 switch (role) {
                   TransportRole.student =>
-                    'Good to see you, ${'${store.profile['name']}'.split(' ').first}.',
+                    data.profile['name'] == null
+                        ? 'Welcome to BRACU Transport.'
+                        : 'Good to see you, ${data.profile['name']!.split(' ').first}.',
                   TransportRole.driver => 'Ready for your next journey?',
                   _ => 'Keep campus moving.',
                 },
@@ -340,10 +364,15 @@ class PremiumDashboardContent extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 7),
-                  const Flexible(
+                  Flexible(
                     child: Text(
-                      'Local demonstration · Synthetic data only',
-                      style: TextStyle(fontSize: 9, color: Color(0xffd0dcee)),
+                      demo
+                          ? 'Local demonstration · Synthetic data only'
+                          : 'Authenticated BRACU workspace',
+                      style: const TextStyle(
+                        fontSize: 9,
+                        color: Color(0xffd0dcee),
+                      ),
                     ),
                   ),
                 ],
@@ -382,15 +411,7 @@ class PremiumDashboardContent extends StatelessWidget {
     ],
   );
   Widget _departures(BuildContext context) {
-    final trips = store.tables['trips']!
-        .where(
-          (t) => role == TransportRole.driver
-              ? t['driver_id'] == 1
-              : t['status'] == 'SCHEDULED',
-        )
-        .take(3)
-        .map(store.joinedTrip)
-        .toList();
+    final trips = data.departures;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(22),
@@ -418,15 +439,17 @@ class PremiumDashboardContent extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            if (trips.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(16),
+            if (trips == null || trips.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(16),
                 child: Text(
-                  'No upcoming journeys.',
-                  style: TextStyle(color: TransportColors.muted),
+                  trips == null
+                      ? 'Journey information is unavailable.'
+                      : 'No upcoming journeys.',
+                  style: const TextStyle(color: TransportColors.muted),
                 ),
               ),
-            for (final trip in trips)
+            for (final trip in trips ?? const <Trip>[])
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 13),
                 child: Row(
@@ -449,7 +472,7 @@ class PremiumDashboardContent extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${(trip['route'] as Map)['route_name']}',
+                            trip.route.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -459,7 +482,7 @@ class PremiumDashboardContent extends StatelessWidget {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '${(trip['bus'] as Map)['bus_number']} · ${trip['travel_date']}',
+                            '${trip.bus.title} · ${trip.data['travel_date']}',
                             style: const TextStyle(
                               fontSize: 9,
                               color: TransportColors.muted,
@@ -470,7 +493,10 @@ class PremiumDashboardContent extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${trip['departure_time']}'.substring(0, 5),
+                      '${trip.data['departure_time']}'
+                          .split(':')
+                          .take(2)
+                          .join(':'),
                       style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -554,10 +580,15 @@ class PremiumDashboardContent extends StatelessWidget {
                   color: TransportColors.blue,
                 ),
                 const SizedBox(width: 7),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Synthetic records. Real possibilities.',
-                    style: TextStyle(fontSize: 9, color: TransportColors.muted),
+                    demo
+                        ? 'Synthetic records. Real possibilities.'
+                        : 'BRACU Transport operations',
+                    style: const TextStyle(
+                      fontSize: 9,
+                      color: TransportColors.muted,
+                    ),
                   ),
                 ),
               ],
@@ -570,7 +601,8 @@ class PremiumDashboardContent extends StatelessWidget {
 
   Widget _profileCard(BuildContext context) {
     final student = role == TransportRole.student;
-    final profile = student ? store.profile : store.record('drivers', 1);
+    final profile = data.profile;
+    final identifier = profile[student ? 'student_id' : 'license_number'];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(23),
@@ -605,7 +637,7 @@ class PremiumDashboardContent extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             Text(
-              '${profile['name']}',
+              profile['name'] ?? 'Profile details unavailable',
               style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w600,
@@ -613,26 +645,25 @@ class PremiumDashboardContent extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 7),
-            Text(
-              student
-                  ? '${profile['student_id']}'
-                  : '${profile['license_number']}',
-              style: const TextStyle(
-                fontSize: 11,
-                color: TransportColors.muted,
-              ),
-            ),
-            const SizedBox(height: 8),
-            if (student)
+            if (identifier != null)
               Text(
-                '${profile['email']}',
+                identifier,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: TransportColors.muted,
+                ),
+              ),
+            const SizedBox(height: 8),
+            if (student && profile['email'] != null)
+              Text(
+                profile['email']!,
                 style: const TextStyle(
                   fontSize: 10,
                   color: TransportColors.muted,
                 ),
               )
-            else
-              StatusBadge('${profile['status']}'),
+            else if (!student && profile['status'] != null)
+              StatusBadge(profile['status']!),
             const SizedBox(height: 20),
             const Divider(height: 1),
             const SizedBox(height: 10),

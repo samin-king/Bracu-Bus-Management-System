@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import '../main.dart';
+import '../screens/transport_app.dart';
+import '../design/premium_transport_shell.dart';
 import '../services/api_client.dart';
 import 'platform_client.dart';
 import '../design/transport_theme.dart';
@@ -22,7 +23,8 @@ class AuthenticatedTransportHost extends StatefulWidget {
 class _HostState extends State<AuthenticatedTransportHost> {
   late final client = widget.client ?? createSessionClient();
   TransportSession? session;
-  String? accountId, error;
+  Map<String, String> account = const {};
+  String? error;
   bool loading = true;
   String get base => widget.baseUrl.replaceFirst(RegExp(r'/+$'), '');
 
@@ -41,7 +43,7 @@ class _HostState extends State<AuthenticatedTransportHost> {
         !['student', 'driver', 'authority'].contains(data['role'])) {
       throw const ApiException('Invalid authenticated session response.');
     }
-    return {'user': data, 'role': data['role']};
+    return data;
   }
 
   @override
@@ -61,34 +63,17 @@ class _HostState extends State<AuthenticatedTransportHost> {
       final role = data == null
           ? null
           : TransportRole.values.byName(data['role'] as String);
-      accountId = data == null ? null : '${(data['user'] as Map)['id']}';
-      session = role == null
-          ? null
-          : TransportSession(
-              role: role,
-              headers: () async {
-                final current = await readSession();
-                if (current == null ||
-                    current['role'] != role.name ||
-                    '${(current['user'] as Map)['id']}' != accountId) {
-                  if (mounted) {
-                    setState(() {
-                      session = null;
-                      accountId = null;
-                    });
-                  }
-                  throw const ApiException(
-                    'Your session changed or expired. Sign in again.',
-                    401,
-                  );
-                }
-                return {}; // BrowserClient supplies the HttpOnly cookie automatically.
-              },
-            );
+      final accountId = data?['id'];
+      account = {
+        if (data?['name'] case final String name) 'name': name,
+        if (data?['email'] case final String email) 'email': email,
+      };
+      session = role == null ? null : verifiedSession(role, accountId);
     } catch (_) {
       if (mounted) {
         setState(() {
           session = null;
+          account = const {};
           error =
               'Cannot verify your session. Check the authentication server and retry.';
         });
@@ -98,6 +83,34 @@ class _HostState extends State<AuthenticatedTransportHost> {
     }
   }
 
+  TransportSession verifiedSession(TransportRole role, Object? accountId) {
+    late final TransportSession verified;
+    verified = TransportSession(
+      role: role,
+      headers: () async {
+        final current = await readSession();
+        if (!mounted || !identical(session, verified)) {
+          throw const ApiException(
+            'Your session changed or expired. Sign in again.',
+            401,
+          );
+        }
+        if (current == null ||
+            current['role'] != role.name ||
+            current['id'] != accountId) {
+          setState(() {
+            session = null;
+            account = const {};
+            error = 'Your session changed or expired. Sign in again.';
+          });
+          throw ApiException(error!, 401);
+        }
+        return {}; // BrowserClient supplies the HttpOnly cookie automatically.
+      },
+    );
+    return verified;
+  }
+
   Future<void> logout() async {
     try {
       final response = await client.post(Uri.parse('$base/auth/logout'));
@@ -105,13 +118,14 @@ class _HostState extends State<AuthenticatedTransportHost> {
       if (mounted) {
         setState(() {
           session = null;
-          accountId = null;
+          account = const {};
         });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           session = null;
+          account = const {};
           error =
               'Logout failed. Your server session may still be active. Check session and retry sign out.';
         });
@@ -133,48 +147,33 @@ class _HostState extends State<AuthenticatedTransportHost> {
         client: client,
         baseUrl: base,
         onLogout: logout,
+        account: account,
       );
     }
     return MaterialApp(
       title: 'BRACU Transport',
       theme: TransportTheme.light,
-      home: Scaffold(
-        appBar: AppBar(title: const Text('BRACU Transport')),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (loading)
-                  const CircularProgressIndicator()
-                else ...[
-                  Text(
-                    error ??
-                        _loginError(Uri.base.queryParameters['error']) ??
-                        'Sign in with your authorized BRACU Google account.',
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () {
-                      if (!openLogin('$base/auth/google')) {
-                        setState(
-                          () => error =
-                              'Browser login is currently supported on Flutter Web.',
-                        );
-                      }
-                    },
-                    child: const Text('Sign in with Google'),
-                  ),
-                  TextButton(
-                    onPressed: refresh,
-                    child: const Text('Check session / Retry'),
-                  ),
-                ],
-              ],
-            ),
-          ),
+      home: PremiumTransportShell(
+        role: null,
+        modules: const [],
+        selected: '',
+        navigationKey: 'signed out',
+        content: (_) => const SizedBox.shrink(),
+        signedOut: PremiumLogin.authenticated(
+          loading: loading,
+          message: error ?? _loginError(Uri.base.queryParameters['error']),
+          signIn: () {
+            if (!openLogin('$base/auth/google')) {
+              setState(
+                () => error =
+                    'Browser login is currently supported on Flutter Web.',
+              );
+            }
+          },
+          retry: refresh,
         ),
+        logout: null,
+        openModule: (_) {},
       ),
     );
   }

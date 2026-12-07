@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/transport_record.dart';
+import '../models/trip.dart';
 import '../services/api_client.dart';
 import 'demo_store.dart';
 import '../design/transport_theme.dart';
@@ -122,8 +123,52 @@ class DemoDashboard extends StatelessWidget {
   Widget build(BuildContext context) => DemoPage(
     store: store,
     title: '${role.name[0].toUpperCase()}${role.name.substring(1)} Dashboard',
-    builder: (_) =>
-        PremiumDashboardContent(store: store, role: role, open: open),
+    builder: (_) {
+      final trips = store.tables['trips']!.where(
+        (trip) => role == TransportRole.driver
+            ? trip['driver_id'] == 1
+            : trip['status'] == 'SCHEDULED',
+      );
+      final bookings = store.tables['bookings']!.where(
+        (booking) => booking['status'] == 'CONFIRMED',
+      );
+      return PremiumDashboardContent(
+        role: role,
+        open: open,
+        demo: true,
+        data: DashboardData(
+          buses: store.tables['buses']!.length,
+          routes: store.tables['routes']!.length,
+          drivers: store.tables['drivers']!.length,
+          tripCount: trips.length,
+          bookings: bookings
+              .where((booking) => booking['student_id'] == 1)
+              .length,
+          passengers: bookings
+              .where(
+                (booking) =>
+                    store.record(
+                      'trips',
+                      booking['trip_id'] as int,
+                    )['driver_id'] ==
+                    1,
+              )
+              .fold<int>(
+                0,
+                (total, booking) => total + (booking['seats'] as int),
+              ),
+          departures: trips
+              .take(3)
+              .map((trip) => Trip(store.joinedTrip(trip)))
+              .toList(),
+          profile:
+              (role == TransportRole.driver
+                      ? store.record('drivers', 1)
+                      : store.profile)
+                  .map((key, value) => MapEntry(key, '$value')),
+        ),
+      );
+    },
   );
 }
 

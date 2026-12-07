@@ -15,7 +15,7 @@ import '../screens/driver/driver_dashboard.dart';
 import 'demo_store.dart';
 import 'student_demo_screens.dart';
 import '../design/transport_theme.dart';
-import '../design/premium_demo_shell.dart';
+import '../design/premium_transport_shell.dart';
 
 /// Only reachable when explicitly built with --dart-define=LOCAL_DEMO=true.
 class LocalDemoApp extends StatefulWidget {
@@ -50,36 +50,6 @@ class _DemoAppState extends State<LocalDemoApp> {
     super.dispose();
   }
 
-  List<String> get modules => switch (role) {
-    TransportRole.student => [
-      'Dashboard',
-      'Student Profile',
-      'Bus Booking',
-      'Booking History',
-      'Complaints',
-      'Feedback',
-      'Notifications',
-    ],
-    TransportRole.driver => [
-      'Dashboard',
-      'Driver Profile',
-      'Assigned Trips',
-      'Trip Schedule',
-      'Passenger List',
-      'Notifications',
-    ],
-    TransportRole.authority => [
-      'Dashboard',
-      'Bus Management',
-      'Route Management',
-      'Trip Management',
-      'Driver Management',
-      'Driver Assignment',
-      'Complaints Management',
-      'Notifications Management',
-    ],
-    null => [],
-  };
   void login(TransportRole value) => setState(() {
     messengerKey.currentState?.clearSnackBars();
     api?.client.close();
@@ -157,15 +127,15 @@ class _DemoAppState extends State<LocalDemoApp> {
     title: 'BRACU Transport — Local Demo',
     scaffoldMessengerKey: messengerKey,
     theme: TransportTheme.light,
-    home: PremiumDemoShell(
+    home: PremiumTransportShell(
       role: role,
-      modules: modules,
+      modules: transportModules(role),
       selected: selected,
       viewState: store.viewState,
       navigationKey:
           '${role?.name}-$selected-${store.viewState}-$navigationVersion',
       content: (_) => module(),
-      login: login,
+      signedOut: PremiumLogin.demo(login: login),
       logout: logout,
       openModule: openModule,
       changeViewState: (state) => setState(() => store.setViewState(state)),

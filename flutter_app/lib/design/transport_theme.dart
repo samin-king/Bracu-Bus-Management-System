@@ -204,31 +204,39 @@ class BrandMark extends StatelessWidget {
       ),
       if (!compact) ...[
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              'BRACU Transport',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                color: light ? Colors.white : TransportColors.navy,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -.5,
+        Flexible(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'BRACU Transport',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  color: light ? Colors.white : TransportColors.navy,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -.5,
+                ),
               ),
-            ),
-            Text(
-              'UNIVERSITY MOBILITY',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                color: light ? const Color(0xffa8b8ce) : TransportColors.muted,
-                fontSize: 8,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.8,
+              Text(
+                'UNIVERSITY MOBILITY',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: 'Inter',
+                  color: light
+                      ? const Color(0xffa8b8ce)
+                      : TransportColors.muted,
+                  fontSize: 8,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.8,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     ],
