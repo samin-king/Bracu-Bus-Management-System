@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react';
-import {Link} from 'react-router-dom';
+import {Link,useSearchParams} from 'react-router-dom';
+import {SaveRouteButton} from './SavedRoute.jsx';
 import {member2Api as api} from '../services/member2Api.js';
 import {transportApi} from '../services/transportApi.js';
 import {Badge, EmptyState, Loading, PageHeading, useResource} from './Ui.jsx';
@@ -12,8 +13,9 @@ function ResourceState({state}) {
   return <>{state.loading && <Loading/>}{state.error && <><p role="alert" className="m2-error">{state.error}</p><button type="button" onClick={state.reload}>Retry</button></>}</>;
 }
 export default function ScheduledBooking({routes}) {
-  const [date,setDate] = useState(today), [variant,setVariant] = useState(''), [direction,setDirection] = useState('inbound');
-  const [scheduleId,setScheduleId] = useState(''), [pickupValue,setPickup] = useState(''), [dropValue,setDrop] = useState(''), [seat,setSeat] = useState(null);
+  const [params]=useSearchParams();
+  const [date,setDate] = useState(()=>/^\d{4}-\d{2}-\d{2}$/.test(params.get('date')||'')?params.get('date'):today()), [variant,setVariant] = useState(()=>routes.some(r=>r.variant_id===params.get('variant'))?params.get('variant'):''), [direction,setDirection] = useState(()=>params.get('direction')==='outbound'?'outbound':'inbound');
+  const [scheduleId,setScheduleId] = useState(()=>/^\d+$/.test(params.get('schedule')||'')?params.get('schedule'):''), [pickupValue,setPickup] = useState(''), [dropValue,setDrop] = useState(''), [seat,setSeat] = useState(null);
   const [review,setReview] = useState(false), [busy,setBusy] = useState(false), [error,setError] = useState(''), [confirmation,setConfirmation] = useState(null), [uncertain,setUncertain] = useState(false);
   const submitting = useRef(false);
   const route = routes.find(r => r.variant_id === variant && r.direction === direction);
@@ -66,6 +68,7 @@ export default function ScheduledBooking({routes}) {
       <label>Journey direction<select aria-label="Journey direction" value={direction} disabled={busy} onChange={e => {setDirection(e.target.value);resetJourney();}}><option value="inbound">To BRAC University</option><option value="outbound">From BRAC University</option></select></label>
       <label>Route<select aria-label="Route" value={variant} disabled={busy} onChange={e => {setVariant(e.target.value);resetJourney();}}><option value="">Choose a route</option>{variants.map(r => <option key={r.variant_id} value={r.variant_id}>{r.variant_code} · {r.variant_name}</option>)}</select></label>
     </div>
+    {variant && <SaveRouteButton key={variant} variantId={variant} routeName={route?.variant_name||variant}/>}
     {!variant && <section className="schedule-route-grid" aria-label="University routes">{variants.map(r => <button type="button" key={r.variant_id} onClick={() => {setVariant(r.variant_id);resetJourney();}}><span className="eyebrow">ROUTE {r.variant_code}</span><strong>{r.variant_name}</strong><span>View stoppages &amp; trips →</span></button>)}</section>}
     <ResourceState state={trips}/>
     {variant && <><div className="section-top"><h2>{route?.variant_name} · {direction === 'inbound' ? 'To campus' : 'From campus'}</h2><button type="button" disabled={busy} onClick={refresh}>Refresh availability</button></div>

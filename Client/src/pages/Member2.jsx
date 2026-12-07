@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import { member2Api as api } from '../services/member2Api.js';
 import './member2.css';
+import {SavedRouteRedirect} from '../components/SavedRoute.jsx';
 import {BookingSummary} from '../components/BookingSummary.jsx';
 import ScheduledBooking from '../components/ScheduledBooking.jsx';
 import {transportApi} from '../services/transportApi.js';
@@ -35,7 +36,7 @@ export function StudentLayout() {
   async function signOut() { setBusy(true); try { await logout(); } catch { setError('Sign out failed. Please try again.'); } finally { setBusy(false); } }
   const student=user.role==='student',management=['authority','admin'].includes(user.role);
   const links=student?[['/','Dashboard','dashboard'],['/tracking','Live Bus Tracking','map'],['/book','Book a Seat','ticket'],['/bookings','Booking History','history'],['/complaints','Complaints','message'],['/feedback','Feedback','star'],['/notifications','Notifications','bell'],['/profile','Profile','user']]:management?[['/transport','Authority Dashboard','dashboard'],['/tracking','Live Bus Tracking','map'],['/notifications','Notifications','bell']]:[['/driver','Driver Dashboard','bus'],['/tracking','Live Bus Tracking','map'],['/notifications','Notifications','bell']];
-  return <div className="member2"><aside className="app-sidebar"><Link to="/" className="sidebar-brand"><img src="/bracu-logo.png" alt="BRAC University"/><span>BRACU<span>SMART TRANSPORT</span></span></Link><p className="sidebar-caption">{student?'STUDENT PORTAL':management?'AUTHORITY PORTAL':'DRIVER PORTAL'}</p>
+  return <div className="member2">{student&&<SavedRouteRedirect studentId={user.id}/>}<aside className="app-sidebar"><Link to="/" className="sidebar-brand"><img src="/bracu-logo.png" alt="BRAC University"/><span>BRACU<span>SMART TRANSPORT</span></span></Link><p className="sidebar-caption">{student?'STUDENT PORTAL':management?'AUTHORITY PORTAL':'DRIVER PORTAL'}</p>
     <nav aria-label="Student navigation">{links.map(([to,label,icon])=><NavLink key={to} to={to} end={to==='/'}><Icon name={icon}/><span>{label}</span></NavLink>)}</nav>
     <div className="sidebar-bottom"><div className="sidebar-help"><Icon name="shield"/><span>Your campus.<br/><strong>A better commute.</strong></span></div><button className="logout-button" disabled={busy} onClick={signOut}><Icon name="logout"/>{busy?'Signing out...':'Logout'}</button></div></aside>
     <div className="app-workspace"><header className="workspace-header"><div><p>BRAC UNIVERSITY</p><strong>Transport services</strong></div><div className="profile"><span className="profile-avatar">{user.name?.slice(0,1).toUpperCase()}</span><div><span>{user.name}</span><small>{user.role}</small></div></div></header><main><ErrorMessage error={error}/><Outlet/></main><footer className="workspace-footer">BRAC University Smart Transport <span>All journey times are in Asia/Dhaka</span></footer></div></div>;

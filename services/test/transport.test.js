@@ -160,3 +160,18 @@ test('merged catalog keeps Member 3 trips and official schedules bookable throug
   assert.equal(booking.trip_id, String(trip.id));
   assert.equal(booking.status, 'confirmed');
 });
+
+test('saved-route endpoints use the session owner, enforce one preference and reject cross-origin writes',async t=>{
+ const s=await setup(t);const routes=await s.service.routes();const first=routes[0].variant_id,second=routes.find(r=>r.variant_id!==first).variant_id;
+ await request(s.app).get('/api/student/saved-route').expect(401);
+ await s.get('/api/student/saved-route').expect(200,null);
+ await s.write('put','/api/student/saved-route',{variantId:first},1).expect(200);
+ await s.write('put','/api/student/saved-route',{variantId:second},1).expect(200);
+ assert.equal((await s.get('/api/student/saved-route').expect(200)).body.variantId,second);
+ assert.equal((await s.get('/api/student/saved-route',0).expect(200)).body,null);
+ await s.write('put','/api/student/saved-route',{variantId:first,studentId:s.users[0].id},1).expect(400);
+ await request(s.app).put('/api/student/saved-route').set('Cookie',s.cookies[1]).set('Origin','http://evil.test').send({variantId:first}).expect(403);
+ assert.equal((await s.get('/api/student/saved-route/ready').expect(200)).body.booking,null);
+ await s.write('delete','/api/student/saved-route',{},1).expect(200);
+ await s.get('/api/student/saved-route').expect(200,null);
+});

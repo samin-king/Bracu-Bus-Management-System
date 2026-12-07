@@ -1,3 +1,4 @@
+vi.mock('../services/savedRouteApi.js',()=>({savedRouteApi:{get:vi.fn(async()=>null)}}));
 import React from 'react';
 import {beforeEach,it,expect,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';

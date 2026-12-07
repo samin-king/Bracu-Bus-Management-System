@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireAuth, requireSameOrigin } from '../middleware/authMiddleware.js';
-export function member2Routes(service, authService, config) {
+export function member2Routes(service, authService, config, savedRoutes) {
   const router = express.Router();
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   router.use(requireAuth(authService));
@@ -10,6 +10,12 @@ export function member2Routes(service, authService, config) {
   const run = (fn, status = 200) => async (req, res, next) => {
     try { res.status(status).json(await fn(req)); } catch (error) { next(error); }
   };
+  if(savedRoutes){
+    router.get('/saved-route',run(r=>savedRoutes.get(r.user.id)));
+    router.put('/saved-route',run(r=>savedRoutes.save(r.user.id,r.body)));
+    router.delete('/saved-route',run(r=>savedRoutes.remove(r.user.id)));
+    router.get('/saved-route/ready',run(r=>savedRoutes.ready(r.user.id)));
+  }
   router.get('/profile',run(r=>service.profile(r.user.id)));
   router.patch('/profile',run(r=>service.saveProfile(r.user.id,r.body)));
   router.get('/trips', run(r => service.trips(r.query.date)));

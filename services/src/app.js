@@ -1,5 +1,6 @@
 import {createEmailSender} from './services/emailSender.js';
 import express from 'express';
+import {createSavedRouteService} from './services/savedRouteService.js';
 import {createApp as createTransportApp} from '../../server/src/app.js';
 import {requireAuth,requireSameOrigin} from './middleware/authMiddleware.js';
 import session from 'express-session';
@@ -31,7 +32,7 @@ export function createApp({ config, pool, provider = createGoogleProvider(config
   const transportAuth = createAuthService({ config, pool, provider, sendEmail });
   app.use('/api/student/transport', transportRoutes(transport, transportAuth, config));
   app.use('/api/transport-admin', transportRoutes(transport, transportAuth, config, { admin: true }));
-  app.use('/api/student', member2Routes(createMember2Service({ pool, tripCatalog, clock }), createAuthService({ config, pool, provider, sendEmail }), config));
+  app.use('/api/student', member2Routes(createMember2Service({ pool, tripCatalog, clock }), createAuthService({ config, pool, provider, sendEmail }), config, createSavedRouteService({pool,tripCatalog,clock})));
   const authenticate = requireAuth(createAuthService({config,pool,provider}));
   app.use('/api', authenticate, (req,res,next)=>{
     req.auth={user_id:req.user.id,role:req.user.role,driver_id:req.user.driver_id};
