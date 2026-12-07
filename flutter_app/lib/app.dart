@@ -4,14 +4,21 @@ import 'providers/auth_provider.dart';
 import 'screens/login_screen.dart';
 import 'screens/driver/driver_dashboard.dart';
 import 'screens/transport_home.dart';
+import 'screens/transport_app.dart' as premium;
 import 'services/api_client.dart';
 import 'theme/app_theme.dart';
 import 'widgets/auth_message.dart';
 
 class TransportApp extends StatefulWidget {
-  const TransportApp({required this.auth, this.ownsAuth = false, super.key});
+  const TransportApp({
+    required this.auth,
+    this.ownsAuth = false,
+    this.premiumWorkspace = false,
+    super.key,
+  });
   final AuthProvider auth;
   final bool ownsAuth;
+  final bool premiumWorkspace;
   @override
   State<TransportApp> createState() => _TransportAppState();
 }
@@ -23,7 +30,7 @@ class _TransportAppState extends State<TransportApp>
   @override
   void initState() {
     super.initState();
-    _router = AppRouter(widget.auth);
+    _router = AppRouter(widget.auth, premiumWorkspace: widget.premiumWorkspace);
     WidgetsBinding.instance.addObserver(this);
     unawaited(widget.auth.refresh());
     _startTimer();
@@ -69,7 +76,7 @@ class _TransportAppState extends State<TransportApp>
 
 class AppRouter extends RouterDelegate<Uri>
     with ChangeNotifier, PopNavigatorRouterDelegateMixin<Uri> {
-  AppRouter(this.auth) {
+  AppRouter(this.auth, {this.premiumWorkspace = false}) {
     api = ApiClient(
       client: auth.service.http,
       session: () => auth.authenticated ? auth.session : null,
@@ -78,6 +85,7 @@ class AppRouter extends RouterDelegate<Uri>
   }
   final AuthProvider auth;
   late final ApiClient api;
+  final bool premiumWorkspace;
   @override
   final navigatorKey = GlobalKey<NavigatorState>();
   @override
@@ -140,6 +148,14 @@ class AppRouter extends RouterDelegate<Uri>
         page = LoginScreen(auth: auth);
       case AuthStatus.signedIn:
         final user = auth.session!;
+        if (premiumWorkspace) {
+          page = premium.TransportApp(
+            nativeApi: api,
+            nativeIdentity: user,
+            onLogout: auth.logout,
+          );
+          break;
+        }
         final Widget content;
         if (user.role.allows(TransportRole.authority)) {
           content = TransportHome(api: api);

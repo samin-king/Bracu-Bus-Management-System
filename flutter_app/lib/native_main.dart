@@ -26,7 +26,11 @@ void runNativeApp() {
     );
     final client = SessionHttpClient(config: config, cookies: cookies);
     runApp(
-      TransportApp(auth: AuthProvider(AuthService(client)), ownsAuth: true),
+      TransportApp(
+        auth: AuthProvider(AuthService(client)),
+        ownsAuth: true,
+        premiumWorkspace: true,
+      ),
     );
   } on AuthFailure catch (failure) {
     runApp(

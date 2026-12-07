@@ -8,7 +8,7 @@ import '../models/transport.dart';
 class BookingState extends ChangeNotifier {
   BookingState(this.api, {TransportApi? transportApi})
       : transportApi = transportApi ??
-            (api is HttpStudentApi ? HttpTransportApi(api) : null);
+            (api is StudentBookingApi ? HttpTransportApi(api) : null);
   final TransportApi? transportApi;
   RoutePattern? selectedRoute;
   String? pickupStopId, dropoffStopId;

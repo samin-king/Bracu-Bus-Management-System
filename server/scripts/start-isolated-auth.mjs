@@ -1,5 +1,4 @@
 import {PGlite} from '@electric-sql/pglite';
-import {readFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {randomBytes} from 'node:crypto';
@@ -22,9 +21,7 @@ const config = loadAuthConfig({...process.env, NODE_ENV:'development', DATABASE_
   SESSION_SECRET:randomBytes(48).toString('base64url'), SESSION_COOKIE_SECURE:'false'});
 const tables = await pool.query("SELECT tablename FROM pg_tables WHERE schemaname='public'");
 if (tables.rows.length === 0) {
-  await pool.query(await readFile(new URL('../../Bracu-Bus-Management-System/database/migrations/001_authentication.sql', import.meta.url),'utf8'));
   await migrate(pool);
-  await pool.query(await readFile(new URL('../integration/transport_account_roles.sql', import.meta.url),'utf8'));
 }
 // Uses the real Google provider and PostgreSQL-backed sessions. No fake login.
 const server = createAuthenticatedApp({config,pool}).listen(3002,'127.0.0.1',()=>console.log('Authenticated transport on 127.0.0.1:3002; isolated development database; OAuth credentials required'));

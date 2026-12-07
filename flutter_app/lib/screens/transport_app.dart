@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:bracu_member4/member4.dart' as support;
+import 'package:bracu_student_booking/student_booking.dart' as student;
 import 'package:http/http.dart' as http;
 
 import '../design/premium_dashboard.dart';
@@ -13,6 +15,8 @@ import '../services/bus_service.dart';
 import '../services/driver_service.dart';
 import '../services/route_service.dart';
 import '../services/trip_service.dart';
+import '../services/session_modules.dart';
+import 'student_profile.dart';
 import '../widgets/async_body.dart';
 import '../widgets/record_card.dart';
 import 'bus/bus_screen.dart';
@@ -35,6 +39,8 @@ class TransportApp extends StatefulWidget {
       defaultValue: 'http://10.0.2.2:3000/api',
     ),
     this.account = const {},
+    this.nativeApi,
+    this.nativeIdentity,
   });
 
   final TransportSession? session;
@@ -42,6 +48,8 @@ class TransportApp extends StatefulWidget {
   final VoidCallback? onLogout;
   final String baseUrl;
   final Map<String, String> account;
+  final ApiClient? nativeApi;
+  final AuthSession? nativeIdentity;
 
   @override
   State<TransportApp> createState() => _TransportAppState();
@@ -49,11 +57,25 @@ class TransportApp extends StatefulWidget {
 
 class _TransportAppState extends State<TransportApp> {
   late final http.Client client = widget.client ?? http.Client();
+  TransportRole? get role =>
+      widget.nativeIdentity?.role ?? widget.session?.role;
+  Object? get sessionKey => widget.nativeIdentity?.id ?? widget.session;
+  List<String> get modules => transportModules(role)
+      .map(
+        (name) => name == 'Notifications Management' ? 'Notifications' : name,
+      )
+      .toList();
+  Map<String, String> get account => widget.nativeIdentity == null
+      ? widget.account
+      : {
+          'name': widget.nativeIdentity!.name,
+          'email': widget.nativeIdentity!.email,
+        };
   String selected = 'Dashboard';
   int navigationVersion = 0;
 
   void openModule(String module) {
-    if (!transportModules(widget.session?.role).contains(module)) return;
+    if (!modules.contains(module)) return;
     setState(() {
       selected = module;
       navigationVersion++;
@@ -63,7 +85,9 @@ class _TransportAppState extends State<TransportApp> {
   @override
   void didUpdateWidget(TransportApp oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.session != oldWidget.session) {
+    if (widget.session != oldWidget.session ||
+        widget.nativeIdentity?.id != oldWidget.nativeIdentity?.id ||
+        widget.nativeIdentity?.role != oldWidget.nativeIdentity?.role) {
       selected = 'Dashboard';
       navigationVersion++;
     }
@@ -71,14 +95,14 @@ class _TransportAppState extends State<TransportApp> {
 
   @override
   void dispose() {
-    if (widget.client == null) client.close();
+    if (widget.nativeApi == null && widget.client == null) client.close();
     super.dispose();
   }
 
   Future<DashboardData> loadDashboard(ApiClient api, TransportRole role) async {
     switch (role) {
       case TransportRole.student:
-        return DashboardData(profile: widget.account);
+        return DashboardData(profile: account);
       case TransportRole.driver:
         final service = DriverService(api);
         final results = await Future.wait<Object>([
@@ -139,6 +163,12 @@ class _TransportAppState extends State<TransportApp> {
       'Driver Assignment' => DriverAssignmentScreen(api: api),
       'Assigned Trips' => DriverDashboard(api: api),
       'Passenger List' => PassengerListScreen(api: api),
+      'Bus Booking' => _StudentBookingModule(api: api, initialTab: 1),
+      'Booking History' => _StudentBookingModule(api: api, initialTab: 2),
+      'Complaints' => const support.ComplaintsScreen(),
+      'Feedback' => const support.FeedbackScreen(),
+      'Notifications' => const support.NotificationsScreen(),
+      'Complaints Management' => const support.ComplaintManagementScreen(),
       'Driver Profile' => _ApiPanel<Driver>(
         title: selected,
         load: driver.me,
@@ -161,48 +191,28 @@ class _TransportAppState extends State<TransportApp> {
                 children: [for (final trip in trips) RecordCard(record: trip)],
               ),
       ),
-      'Student Profile' => Scaffold(
-        appBar: AppBar(title: Text(selected)),
-        body: ListView(
-          padding: const EdgeInsets.all(12),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (widget.account['name'] case final name?)
-                      Text(name, style: Theme.of(context).textTheme.titleLarge),
-                    if (widget.account['email'] case final email?) Text(email),
-                    const SizedBox(height: 12),
-                    const Text('Profile editing is unavailable.'),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      'Student Profile' => StudentProfile(api: api, account: account),
       _ => _UnavailableModule(title: selected),
     };
   }
 
   @override
   Widget build(BuildContext context) {
-    final role = widget.session?.role;
-    final api = ApiClient.browser(
-      baseUrl: widget.baseUrl,
-      session: widget.session,
-      client: client,
-    );
-    return MaterialApp(
-      key: ObjectKey(widget.session),
+    final role = this.role;
+    final api =
+        widget.nativeApi ??
+        ApiClient.browser(
+          baseUrl: widget.baseUrl,
+          session: widget.session,
+          client: client,
+        );
+    final app = MaterialApp(
+      key: ValueKey(sessionKey),
       title: 'BRACU Transport',
       theme: TransportTheme.light,
       home: PremiumTransportShell(
         role: role,
-        modules: transportModules(role),
+        modules: modules,
         selected: selected,
         navigationKey: navigationVersion,
         content: (_) => module(api, role!),
@@ -215,7 +225,41 @@ class _TransportAppState extends State<TransportApp> {
         openModule: openModule,
       ),
     );
+    if (role == null) return app;
+    return support.Member4Session(
+      api: support.Member4Api(
+        baseUrl: Uri.parse('${api.baseUrl}/'),
+        client: SessionModuleClient(api),
+      ),
+      role: role.name,
+      authenticated: true,
+      sessionKey: sessionKey!,
+      child: app,
+    );
   }
+}
+
+class _StudentBookingModule extends StatefulWidget {
+  const _StudentBookingModule({required this.api, required this.initialTab});
+  final ApiClient api;
+  final int initialTab;
+
+  @override
+  State<_StudentBookingModule> createState() => _StudentBookingModuleState();
+}
+
+class _StudentBookingModuleState extends State<_StudentBookingModule> {
+  late final state = student.BookingState(SessionStudentApi(widget.api));
+
+  @override
+  void dispose() {
+    state.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      student.StudentBookingScreen(state: state, initialTab: widget.initialTab);
 }
 
 class _ApiPanel<T> extends StatefulWidget {

@@ -10,7 +10,7 @@ import { loadAuthConfig } from '../src/config/auth.js';
 const config = { clientId: 'test', clientSecret: 'test', callbackUrl: 'http://localhost:3000/api/auth/google/callback',
   frontendUrl: 'http://localhost:5173', domain: 'g.bracu.ac.bd', secret: 'test-secret-for-automated-tests-only-1234', ttlMs: 3600000, secure: false, cookieName: 'bracu.sid' };
 const identity = { sub: 'google-stable-id', name: 'Test Student', email: 'samin.saeeb@g.bracu.ac.bd', email_verified: true, hd: 'g.bracu.ac.bd' };
-async function setup({ claims = {}, verifyFails = false, postgresEngine = false } = {}) {
+async function setup({ claims = {}, verifyFails = false, postgresEngine = false, provision = true } = {}) {
   const sql = await readFile(new URL('../../database/migrations/001_authentication.sql', import.meta.url), 'utf8');
   let pool;
   if (postgresEngine) {
@@ -23,6 +23,8 @@ async function setup({ claims = {}, verifyFails = false, postgresEngine = false 
     const { Pool } = db.adapters.createPg();
     pool = new Pool();
   }
+  if (provision) await pool.query('INSERT INTO users (google_subject,name,email) VALUES ($1,$2,$3)',
+    [claims.sub ?? identity.sub, identity.name, typeof claims.email === 'string' ? claims.email.toLowerCase() : identity.email]);
   let flow;
   let calls = 0;
   const provider = {
@@ -55,7 +57,7 @@ test('Google authorization uses code flow, nonce, state, and PKCE', () => {
   assert.ok(url.searchParams.get('code_challenge'));
   assert.equal(url.searchParams.get('client_secret'), null);
 });
-test('creates student record, ignores client role, returns only public fields', async () => {
+test('uses the pre-authorized student, ignores client role, and returns only public fields', async () => {
   const s = await setup(); await s.login('&role=authority');
   const me = await s.agent.get('/api/auth/me').expect(200);
   assert.equal(me.body.role, 'student');
@@ -93,12 +95,12 @@ test('state cannot be replayed after callback', async () => {
   assert.match(result.headers.location, /invalid_callback/); assert.equal(s.calls, 1);
 });
 test('invalid nonce creates no user', async () => {
-  const s = await setup({ claims: { nonce: 'wrong' } });
+  const s = await setup({ claims: { nonce: 'wrong' }, provision: false });
   assert.match((await s.login()).headers.location, /invalid_callback/);
   assert.equal((await s.pool.query('SELECT * FROM users')).rows.length, 0);
 });
 test('noninstitutional login creates no account', async () => {
-  const s = await setup({ claims: { email: 'x@gmail.com' } });
+  const s = await setup({ claims: { email: 'x@gmail.com' }, provision: false });
   assert.match((await s.login()).headers.location, /invalid_institution/);
   assert.equal((await s.pool.query('SELECT * FROM users')).rows.length, 0);
 });
@@ -154,7 +156,7 @@ test('unique email does not link a different Google subject', async () => {
   const agent = request.agent(createApp({ config, pool: s.pool, provider, store: new session.MemoryStore() }));
   await agent.get('/api/auth/google');
   const result = await agent.get(`/api/auth/google/callback?code=x&state=${other.current.state}`);
-  assert.match(result.headers.location, /account_conflict/);
+  assert.match(result.headers.location, /account_not_authorized/);
   assert.equal((await s.pool.query('SELECT * FROM users')).rows.length, 1);
 });
 test('PostgreSQL store persists authentication and deletes session on logout', async () => {
@@ -181,7 +183,7 @@ test('absent OAuth credentials are optional; partial configuration is rejected',
   assert.equal(loadAuthConfig({...env,NODE_ENV:'production',FRONTEND_URL:'https://transport.example',GOOGLE_CALLBACK_URL:'https://transport.example/api/auth/google/callback'}).clientId,undefined);
 });
 test('unconfigured Google OAuth fails closed while anonymous me and logout remain available', async () => {
-  const s = await setup();
+  const s = await setup({provision:false});
   const local = { ...config, clientId: '', clientSecret: '' };
   const agent = request.agent(createApp({ config: local, pool: s.pool, store: new session.MemoryStore() }));
   const result = await agent.get('/api/auth/google').expect(503);
@@ -234,17 +236,34 @@ test('validation is generic across generated alphabetic student names', () => {
 });
 
 test('frontend email cannot override a rejected verified Google identity', async () => {
-  const s = await setup({ claims: { email: 'single@g.bracu.ac.bd' } });
+  const s = await setup({ claims: { email: 'single@g.bracu.ac.bd' }, provision: false });
   const result = await s.login('&email=alpha.beta%40g.bracu.ac.bd');
   assert.match(result.headers.location, /invalid_institution/);
   assert.equal(s.calls, 1);
   assert.equal((await s.pool.query('SELECT * FROM users')).rows.length, 0);
 });
 
-test('normalized email from Google is persisted instead of frontend email', async () => {
+test('normalized email from Google matches the pre-authorized account', async () => {
   const s = await setup({ claims: { email: 'Alpha.Beta@G.BRACU.AC.BD' } });
   await s.login('&email=other.person%40g.bracu.ac.bd');
   const me = await s.agent.get('/api/auth/me').expect(200);
   assert.equal(me.body.email, 'alpha.beta@g.bracu.ac.bd');
   assert.equal(me.body.role, 'student');
+});
+
+test('verified Google identity without a pre-authorized account is rejected without enrollment', async () => {
+  const s = await setup({provision:false});
+  assert.match((await s.login()).headers.location, /account_not_authorized/);
+  await s.agent.get('/api/auth/me').expect(401);
+  assert.equal((await s.pool.query('SELECT * FROM users')).rows.length, 0);
+});
+
+test('browser preflight permits only the configured frontend origin', async () => {
+  const s = await setup();
+  await s.agent.options('/api/student/bookings').set('Origin', config.frontendUrl)
+    .set('Access-Control-Request-Method', 'POST').expect(204)
+    .expect('Access-Control-Allow-Origin', config.frontendUrl).expect('Access-Control-Allow-Credentials', 'true');
+  await s.agent.options('/api/student/bookings').set('Origin', 'https://wrong.example')
+    .set('Access-Control-Request-Method', 'POST').expect(403);
+  await s.agent.get('/api/student/bookings').set('Origin', config.frontendUrl).expect(401);
 });

@@ -25,6 +25,20 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.1.2"
+  bracu_member4:
+    dependency: "direct main"
+    description:
+      path: "../flutter_member4"
+      relative: true
+    source: path
+    version: "1.0.0"
+  bracu_student_booking:
+    dependency: "direct main"
+    description:
+      path: "../flutter_student"
+      relative: true
+    source: path
+    version: "1.0.0+1"
   characters:
     dependency: transitive
     description:
@@ -623,4 +637,4 @@ packages:
     version: "3.1.4"
 sdks:
   dart: ">=3.13.0 <4.0.0"
-  flutter: ">=3.44.0"
+  flutter: ">=3.47.0"

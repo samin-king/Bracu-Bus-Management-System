@@ -46,8 +46,41 @@ abstract class StudentApi {
   Future<Booking> cancel(String id);
 }
 
+/// Booking API operations shared by the standalone and integrated sessions.
+abstract class StudentBookingApi implements StudentApi {
+  Future<dynamic> request(String path,
+      {Json? body, String namespace = '/api/student', String? method});
+
+  @override
+  Future<List<Trip>> trips(String date) async =>
+      (await request('/trips?date=${Uri.encodeQueryComponent(date)}') as List)
+          .map((j) => Trip(j as Json))
+          .toList();
+  @override
+  Future<Availability> seats(String trip, String date) async => Availability(
+        await request(
+          '/trips/${Uri.encodeComponent(trip)}/seats?date=${Uri.encodeQueryComponent(date)}',
+        ) as Json,
+      );
+  @override
+  Future<Booking> book(Json input) async =>
+      Booking(await request('/bookings', body: input) as Json);
+  @override
+  Future<List<Booking>> bookings() async => (await request('/bookings') as List)
+      .map((j) => Booking(j as Json))
+      .toList();
+  @override
+  Future<Booking> booking(String id) async =>
+      Booking(await request('/bookings/${Uri.encodeComponent(id)}') as Json);
+  @override
+  Future<Booking> cancel(String id) async => Booking(
+        await request('/bookings/${Uri.encodeComponent(id)}/cancel', body: {})
+            as Json,
+      );
+}
+
 /// Inject the authenticated app's cookie provider; no alternate login or identity.
-class HttpStudentApi implements StudentApi {
+class HttpStudentApi extends StudentBookingApi {
   HttpStudentApi({
     required this.baseUrl,
     required this.frontendOrigin,
@@ -58,6 +91,7 @@ class HttpStudentApi implements StudentApi {
   final String frontendOrigin;
   final Future<String> Function() sessionCookie;
   final HttpClient _client;
+  @override
   Future<dynamic> request(String path,
       {Json? body, String namespace = '/api/student', String? method}) async {
     try {
@@ -94,30 +128,4 @@ class HttpStudentApi implements StudentApi {
     }
   }
 
-  @override
-  Future<List<Trip>> trips(String date) async =>
-      (await request('/trips?date=${Uri.encodeQueryComponent(date)}') as List)
-          .map((j) => Trip(j as Json))
-          .toList();
-  @override
-  Future<Availability> seats(String trip, String date) async => Availability(
-        await request(
-          '/trips/${Uri.encodeComponent(trip)}/seats?date=${Uri.encodeQueryComponent(date)}',
-        ) as Json,
-      );
-  @override
-  Future<Booking> book(Json input) async =>
-      Booking(await request('/bookings', body: input) as Json);
-  @override
-  Future<List<Booking>> bookings() async => (await request('/bookings') as List)
-      .map((j) => Booking(j as Json))
-      .toList();
-  @override
-  Future<Booking> booking(String id) async =>
-      Booking(await request('/bookings/${Uri.encodeComponent(id)}') as Json);
-  @override
-  Future<Booking> cancel(String id) async => Booking(
-        await request('/bookings/${Uri.encodeComponent(id)}/cancel', body: {})
-            as Json,
-      );
 }

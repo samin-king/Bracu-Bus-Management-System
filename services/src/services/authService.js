@@ -44,6 +44,33 @@ export function validateBracuEmail(value,config={}) {
  if(typeof value!=='string'||value.length>254||value.split('@')[0].length>64||!/^[a-z]+(?:\.[a-z]+){0,7}@g\.bracu\.ac\.bd$/i.test(value)||value.trim()!==value|| (config.emailPattern&&!config.emailPattern.test(value))) throw new AuthError('invalid_email',400);
  return value.toLowerCase();
 }
+// The shared session service preserves canonical account roles and integrates
+// explicitly provisioned transport grants. Conflicting privileged assignments fail closed.
+async function resolveAccount(pool, row) {
+  if (!row || !['student', 'driver', 'authority', 'admin'].includes(row.role)) return null;
+  let { role, driver_id } = row;
+  const { rows: mappingTable } = await pool.query(
+    "SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'transport_account_roles'"
+  );
+  if (mappingTable.length) {
+    const { rows: [grant] } = await pool.query(
+      'SELECT role, driver_id FROM transport_account_roles WHERE user_id = $1', [row.id]
+    );
+    if (grant) {
+      if (role !== 'student' && (role !== grant.role ||
+          (role === 'driver' && Number(driver_id) !== Number(grant.driver_id)))) return null;
+      role = grant.role;
+      driver_id = grant.driver_id;
+    }
+  }
+  if (role === 'driver') {
+    if (!Number.isInteger(Number(driver_id)) || Number(driver_id) < 1) return null;
+    const { rows: [driver] } = await pool.query('SELECT status FROM drivers WHERE id = $1', [driver_id]);
+    if (driver?.status !== 'ACTIVE') return null;
+  }
+  return { id: row.id, name: row.name, email: row.email, role, ...(driver_id == null ? {} : {driver_id}) };
+}
+
 export function createAuthService({ pool, provider, config, sendEmail }) {
   return {
     async developmentLogin(value) {
@@ -98,28 +125,17 @@ export function createAuthService({ pool, provider, config, sendEmail }) {
       catch { throw new AuthError('google_failed'); }
       if (!equalToken(claims?.nonce, flow.nonce)) throw new AuthError('invalid_callback', 400);
       const identity = validateIdentity(claims, config);
-      try {
-        const result = await pool.query(`INSERT INTO users (google_subject, name, email, role)
-          VALUES ($1, $2, $3, 'student') ON CONFLICT (google_subject) DO UPDATE
-          SET name = EXCLUDED.name, email = EXCLUDED.email, updated_at = NOW()
-          WHERE users.role = 'student' RETURNING id, name, email, role`, [identity.subject, identity.name, identity.email]);
-        if (!result.rows[0]) throw new AuthError('invalid_institution', 403);
-        return result.rows[0];
-      } catch (error) {
-        if (error.code === '23505') throw new AuthError('account_conflict', 403);
-        throw error;
-      }
+      const { rows: [row] } = await pool.query(
+        'SELECT * FROM users WHERE google_subject = $1 AND email = $2',
+        [identity.subject, identity.email]
+      );
+      const account = await resolveAccount(pool, row);
+      if (!account) throw new AuthError('account_not_authorized', 403);
+      return account;
     },
     async findUser(id) {
-      const result = await pool.query("SELECT * FROM users WHERE id = $1", [id]);
-      const row=result.rows[0];
-      if(!row || !['student','driver','authority','admin'].includes(row.role)) return null;
-      if(row.role==='driver'){
-        if(!Number.isInteger(Number(row.driver_id))||Number(row.driver_id)<1) return null;
-        const driver=(await pool.query('SELECT id,status FROM drivers WHERE id=$1',[row.driver_id])).rows[0];
-        if(!driver||driver.status!=='ACTIVE') return null;
-      }
-      return {id:row.id,name:row.name,email:row.email,role:row.role,...(row.driver_id==null?{}:{driver_id:row.driver_id})};
+      const { rows: [row] } = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+      return resolveAccount(pool, row);
     }
   };
 }

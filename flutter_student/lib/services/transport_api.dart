@@ -23,7 +23,7 @@ abstract class TransportApi {
 
 class HttpTransportApi implements TransportApi {
   HttpTransportApi(this.http);
-  final HttpStudentApi http;
+  final StudentBookingApi http;
   Future<dynamic> _request(String path,
           {bool admin = false, String? method, Json? body}) =>
       http.request(path,

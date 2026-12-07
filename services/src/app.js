@@ -19,7 +19,19 @@ export function createApp({ config, pool, provider = createGoogleProvider(config
   app.disable('x-powered-by');
   if (config.trustProxy) app.set('trust proxy', 1);
   app.use(helmet());
-  app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+  app.use('/api', (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    const allowed = req.get('origin') === config.frontendUrl;
+    if (allowed) {
+      res.set('Access-Control-Allow-Origin', config.frontendUrl);
+      res.set('Access-Control-Allow-Credentials', 'true');
+      res.set('Access-Control-Allow-Headers', 'Content-Type, Accept');
+      res.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
+    }
+    res.vary('Origin');
+    if (req.method === 'OPTIONS') return res.sendStatus(allowed ? 204 : 403);
+    next();
+  });
   app.use('/api/auth', (req, res, next) => { res.set('Cache-Control', 'no-store'); res.set('Pragma', 'no-cache'); next(); });
   const PgStore = connectPgSimple(session);
   app.use(session({ name: config.cookieName, secret: config.secret,

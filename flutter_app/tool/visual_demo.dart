@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:bracu_transport/main.dart';
+import 'package:bracu_transport/screens/transport_app.dart';
 import 'package:bracu_transport/services/api_client.dart';
 
 void main() {

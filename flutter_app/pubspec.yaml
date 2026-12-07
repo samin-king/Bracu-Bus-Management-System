@@ -8,6 +8,10 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  bracu_student_booking:
+    path: ../flutter_student
+  bracu_member4:
+    path: ../flutter_member4
   http: ^1.2.2
   web: ^1.1.1
   cookie_jar: ^4.0.9

@@ -41,6 +41,7 @@ class ApiClient {
   final http.Client? _browser;
   final TransportSession? _browserSession;
   final String baseUrl;
+  http.Client get client => _browser!;
 
   AuthSession? get session => _session?.call();
   bool hasRole(TransportRole role) =>

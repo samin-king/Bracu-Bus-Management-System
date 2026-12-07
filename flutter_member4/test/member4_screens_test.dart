@@ -24,7 +24,11 @@ Future<void> render(WidgetTester tester, Widget screen,
 
 Future<void> tapText(WidgetTester tester, String label) async {
   final finder = find.text(label);
+  if (finder.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(finder, 150, scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first);
+  }
   await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
@@ -191,6 +195,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField), 'Keep my feedback');
     await tester.ensureVisible(find.text('Submit feedback'));
+    await tester.ensureVisible(find.text('Submit feedback'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Submit feedback'));
     await tester.pump();
     expect(find.byType(LinearProgressIndicator), findsOneWidget);

@@ -58,3 +58,52 @@ test('migration upgrades existing Member 1/2 records without replacing complaint
   assert.equal(rows.length,1);assert.equal(rows[0].description,'Original description');assert.equal(rows[0].trip_id,'legacy-trip');assert.equal(rows[0].user_id,'1');assert.equal(rows[0].status,'pending');
  }finally{await engine.close();}
 });
+
+test('upgrades the four-file local ledger without overwriting fleet or transport grants',async()=>{
+ const engine=new PGlite();
+ const client={async query(sql,params){const r=params?await engine.query(sql,params):(await engine.exec(sql)).at(-1);return {rows:r?.rows||[],rowCount:r?.rows?.length||r?.affectedRows||0};}};
+ const local=['001_authentication.sql','001_bus_route_trip.sql','002_driver.sql','transport_account_roles.sql'];
+ try {
+  await engine.exec('CREATE TABLE schema_migrations(name text PRIMARY KEY,applied_at timestamptz NOT NULL DEFAULT now())');
+  for(const name of local){
+   await engine.exec(await readFile(new URL('../../database/migrations/'+name,import.meta.url),'utf8'));
+   await client.query('INSERT INTO schema_migrations(name) VALUES($1)',[name]);
+  }
+  await engine.exec("INSERT INTO users(google_subject,name,email) VALUES('integration-fixture','Fixture','upgrade.fixture@g.bracu.ac.bd'); INSERT INTO transport_account_roles(user_id,role) VALUES(1,'authority'); INSERT INTO buses(bus_number,capacity) VALUES('UPGRADE-FIXTURE',37)");
+  await migrate(client);await migrate(client);
+  assert.deepEqual((await client.query("SELECT bus_number,capacity,standing_capacity FROM buses")).rows,[{bus_number:'UPGRADE-FIXTURE',capacity:37,standing_capacity:0}]);
+  assert.deepEqual((await client.query('SELECT role FROM transport_account_roles')).rows,[{role:'authority'}]);
+  assert.equal((await client.query('SELECT name FROM schema_migrations')).rows.length,11);
+ } finally {await engine.close();}
+});
+
+test('Google preauthorization resolves explicit grants and denies conflicting assignments',async()=>{
+ const engine=new PGlite();
+ const client={async query(sql,params){const r=params?await engine.query(sql,params):(await engine.exec(sql)).at(-1);return {rows:r?.rows||[],rowCount:r?.rows?.length||r?.affectedRows||0};}};
+ const pool={query:client.query,connect:async()=>client};
+ const config={frontendUrl:'http://127.0.0.1:8191',domain:'g.bracu.ac.bd',secret:'fixture-only-integration-session-secret',cookieName:'sid',ttlMs:3600000,secure:false};
+ let flow;
+ const provider={
+  authorizationUrl(value){flow=value;return 'https://accounts.google.com/';},
+  async verify(){return {sub:'fixture-verified-subject',email:'verified.fixture@g.bracu.ac.bd',name:'Fixture',email_verified:true,hd:config.domain,nonce:flow.nonce};}
+ };
+ try {
+  await migrate(client);
+  await engine.exec("INSERT INTO drivers(name,license_number,status) VALUES('Fixture','INTEGRATION-FIXTURE','ACTIVE'); INSERT INTO users(google_subject,name,email) VALUES('fixture-verified-subject','Fixture','verified.fixture@g.bracu.ac.bd'); INSERT INTO transport_account_roles(user_id,role,driver_id) VALUES(1,'driver',1)");
+  const app=createApp({config,pool,provider,store:new session.MemoryStore()});
+  const agent=request.agent(app);
+  await agent.get('/api/auth/google').expect(302);
+  await agent.get('/api/auth/google/callback').query({state:flow.state,code:'fixture-only'}).expect(302);
+  assert.equal((await agent.get('/api/auth/me').expect(200)).body.role,'driver');
+  await agent.get('/api/drivers/me/trips').expect(200);
+  await agent.get('/api/student/bookings').expect(403);
+  await agent.post('/api/buses').set('Origin',config.frontendUrl).send({bus_number:'FORBIDDEN',capacity:10}).expect(403);
+  await engine.exec("UPDATE users SET role='authority' WHERE id=1");
+  await agent.get('/api/auth/me').expect(401);
+  const conflicting=request.agent(app);
+  await conflicting.get('/api/auth/google').expect(302);
+  const denied=await conflicting.get('/api/auth/google/callback').query({state:flow.state,code:'fixture-only'}).expect(302);
+  assert.match(denied.headers.location,/account_not_authorized/);
+  assert.equal((await client.query('SELECT id FROM users')).rows.length,1);
+ } finally {await engine.close();}
+});

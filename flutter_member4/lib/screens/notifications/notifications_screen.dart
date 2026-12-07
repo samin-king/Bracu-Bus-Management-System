@@ -31,7 +31,7 @@ class _NotificationsState extends Member4PageState<BusNotification, _Notificatio
   void details(BusNotification item) {
     // There is no notification GET /:id; use the full list record.
     final origin = Member4Session.of(context);
-    showDialog<void>(context: context, builder: (context) {
+    showDialog<void>(context: context, useRootNavigator: false, builder: (context) {
       final current = Member4Session.of(context);
       final sameSession = current.authenticated &&
         current.sessionKey == origin.sessionKey && current.api == origin.api;

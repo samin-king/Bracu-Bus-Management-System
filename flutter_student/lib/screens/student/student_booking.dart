@@ -14,16 +14,18 @@ class StudentBookingScreen extends StatefulWidget {
     super.key,
     required this.state,
     this.ticketBuilder,
+    this.initialTab = 0,
   });
   final BookingState state;
   final ConfirmedTicketBuilder? ticketBuilder;
+  final int initialTab;
   @override
   State<StudentBookingScreen> createState() => _StudentBookingScreenState();
 }
 
 class _StudentBookingScreenState extends State<StudentBookingScreen>
     with WidgetsBindingObserver {
-  int tab = 0;
+  late int tab = widget.initialTab;
   BookingState get state => widget.state;
   @override
   void initState() {

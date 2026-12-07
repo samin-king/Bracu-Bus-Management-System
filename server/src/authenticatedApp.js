@@ -36,7 +36,7 @@ export function createAuthenticatedApp({config, pool, provider = createGooglePro
   app.use('/api', requireAuth(service), (req, res, next) => {
       req.transportRole = req.user.role;
       // Only a server-owned foreign key can establish driver identity.
-      req.auth = req.transportRole === 'driver' ? {driver_id: req.user.driver_id} : undefined;
+      req.auth = req.transportRole === 'driver' ? {role: 'driver', driver_id: req.user.driver_id} : undefined;
       next();
   });
   app.get('/api/session', (req, res) => res.json({user: req.user, role: req.transportRole}));

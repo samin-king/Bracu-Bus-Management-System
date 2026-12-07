@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
 import session from 'express-session';
 import connectPgSimple from 'connect-pg-simple';
@@ -21,9 +20,7 @@ test('real session middleware, isolated transport RBAC and driver transitions (O
   const provider = {authorizationUrl(value) {flow = value; return 'https://accounts.google.com/test';},
     async verify() {return {sub: subject, email: `${subject.replaceAll('-', '.')}.account@g.bracu.ac.bd`, name: subject, email_verified: true, hd: config.domain, nonce: flow.nonce, ...claimsOverride};}};
   try {
-    await db.query(await readFile(new URL('../../Bracu-Bus-Management-System/database/migrations/001_authentication.sql', import.meta.url), 'utf8'));
     await migrate(db);
-    await db.query(await readFile(new URL('../integration/transport_account_roles.sql', import.meta.url), 'utf8'));
     const PgStore = connectPgSimple(session);
     const store = new PgStore({pool: db, tableName: 'auth_sessions', pruneSessionInterval: false});
     const app = createAuthenticatedApp({config, pool: db, provider, store});

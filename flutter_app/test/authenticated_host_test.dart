@@ -38,6 +38,25 @@ class _TestApi {
             )
           : http.Response('{"error":"unauthenticated"}', 401);
     }
+    final fixtures = <String, Object>{
+      '/api/student/profile': {
+        'name': 'Verified BRACU User',
+        'email': 'verified@example.test',
+        'gender': 'female',
+        'gender_verified': true,
+      },
+      '/api/student/trips': [],
+      '/api/student/bookings': [],
+      '/api/student/transport/access': {'transportAdmin': false},
+      '/api/complaints': [],
+      '/api/feedback': [],
+      '/api/notifications': [],
+      '/api/notifications/unread-count': {'count': 0},
+      '/api/authority/complaints': [],
+    };
+    if (fixtures.containsKey(path)) {
+      return http.Response(jsonEncode(fixtures[path]), 200);
+    }
     final transportRequest = http.Request(request.method, request.url)
       ..headers.addAll(request.headers)
       ..bodyBytes = request.bodyBytes;
@@ -98,7 +117,7 @@ void main() {
   }
 
   testWidgets('unrecognized server role produces no workspace', (tester) async {
-    final api = _TestApi('admin');
+    final api = _TestApi('unknown');
     await tester.pumpWidget(api.host);
     await tester.pumpAndSettle();
     expect(find.textContaining('Cannot verify your session'), findsOneWidget);
@@ -165,7 +184,7 @@ void main() {
     });
   }
 
-  testWidgets('student unsupported modules never request transport data', (
+  testWidgets('student modules use existing booking and support APIs', (
     tester,
   ) async {
     final api = _TestApi('student');
@@ -181,9 +200,21 @@ void main() {
       'Notifications',
     ]) {
       await _open(tester, name);
-      expect(find.text('$name is unavailable'), findsOneWidget);
+      expect(find.text('$name is unavailable'), findsNothing);
     }
-    expect(api.requests, ['GET /api/auth/me']);
+    expect(
+      api.requests,
+      containsAll([
+        'GET /api/student/profile',
+        'GET /api/student/trips',
+        'GET /api/student/bookings',
+        'GET /api/complaints',
+        'GET /api/feedback',
+        'GET /api/notifications',
+        'GET /api/notifications/unread-count',
+      ]),
+    );
+    expect(api.requests, isNot(contains('GET /api/buses')));
   });
 
   testWidgets('driver uses own profile, schedule and trip controls', (
