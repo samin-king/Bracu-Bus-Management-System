@@ -86,16 +86,24 @@ test('root routing and lockfile paths are Vercel/Linux compatible', async () => 
   const fallback=new RegExp('^'+config.rewrites[1].source+'$');
   for(const path of ['/api','/api/','/api/auth/me','/api/student/trips']) assert.equal(fallback.test(path),false);
   for(const path of ['/login','/driver','/book','/profile']) assert.equal(fallback.test(path),true);
+  assert.equal(config.buildCommand,'npm run build:vercel');
   assert.equal(config.outputDirectory,'Client/dist');
   const lock=JSON.parse(await readFile(new URL('../../package-lock.json',import.meta.url),'utf8'));
   assert.ok(lock.packages.Client);assert.equal(lock.packages['node_modules/transport-client'].resolved,'Client');
   assert.ok(!Object.keys(lock.packages).some(p=>p==='client'||p.startsWith('client/')));
 });
 
-test('deployment build fails before publication when migration database configuration is missing', () => {
-  const child=spawnSync(process.execPath,['scripts/build-vercel.mjs'],{
-    cwd:fileURLToPath(new URL('../../',import.meta.url)),
-    env:{...process.env,VERCEL_ENV:'production',DATABASE_URL:''},encoding:'utf8',timeout:10000
+for (const environment of ['preview', 'production']) {
+  test(`Vercel ${environment} builds the client without database configuration`, () => {
+    const env = { ...process.env, VERCEL_ENV: environment, DATABASE_URL: '' };
+    const child = spawnSync(process.execPath, ['scripts/build-vercel.mjs'], {
+      cwd: fileURLToPath(new URL('../../', import.meta.url)),
+      env,
+      encoding: 'utf8',
+      timeout: 30000,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, 0, child.stderr);
+    assert.match(child.stdout, /vite build/);
   });
-  assert.equal(child.status,1);assert.match(child.stderr,/DATABASE_URL is required/);
-});
+}

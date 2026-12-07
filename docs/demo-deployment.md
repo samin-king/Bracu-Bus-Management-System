@@ -70,21 +70,28 @@ accounts, login tokens, sessions or development bypasses are created.
 
 ## Migrations
 
-On Vercel production/preview builds, `npm run build:vercel` runs the existing
-migration script before the Vite build. DATABASE_URL is required at build time
-and runtime. Migration failure stops publication. No demo seed runs. No migration
-runs on API requests or cold starts. The transaction, migration ledger and advisory
-lock serialize concurrent builds and avoid reapplying existing migrations.
+The configured Vercel command `npm run build:vercel` builds the React
+application in Preview and Production. It requires no database connection.
+The deployed Express API still needs its runtime `DATABASE_URL` and the schema
+expected by the release.
 
-Use a separate Preview database or disable previews until one is configured.
-Never attach arbitrary pull-request builds to the production database. Schema
-changes happen before promotion; future migrations must be compatible with the
-currently running application. Preserve schema_migrations when importing a database.
-Back up existing data before schema changes.
+Run migrations in a separate approved release step:
 
-Outside Vercel, build:vercel builds without touching the database. `npm run migrate`
-remains available explicitly against the intended database. For `vercel build`,
-first load the intended project environment using the Vercel CLI.
+1. Confirm the destination database and take a backup before applying schema
+   changes. Review the pending SQL for compatibility with the version currently
+   serving traffic.
+2. On a trusted runner with the approved target's `DATABASE_URL`, run the
+   existing `npm run migrate` command from the release checkout. Verify the
+   migration ledger before releasing the application. The runner uses a
+   transaction and advisory lock to serialize migrations and applies each
+   migration once.
+3. Use the appropriate runtime database for each environment. Set Preview to
+   an isolated database, with branch-specific Preview overrides where needed.
+   Promote a Production release only after its separately approved migrations
+   succeed.
+
+The release migration step applies schema changes without demo seeding. If it
+fails, stop the release and investigate before retrying.
 
 ## Serverless routing and sessions
 

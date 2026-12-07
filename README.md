@@ -19,7 +19,7 @@ Email sign-in uses existing accounts and one-time links. SMTP settings enable re
 
 The frontend and integrated Express API deploy together from the repository root.
 Use [the Vercel deployment guide](docs/demo-deployment.md) for the root configuration,
-required DATABASE_URL/SESSION_SECRET, build-time migrations and optional email delivery.
+required DATABASE_URL/SESSION_SECRET, separately approved release migrations and optional email delivery.
 No separate backend service or demo seed is required to start the API.
 
 ## Database
