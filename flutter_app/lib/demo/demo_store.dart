@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
 import '../models/transport_record.dart';
 import '../services/api_client.dart';
 
@@ -214,7 +216,7 @@ class DemoStore extends ChangeNotifier {
     }
   }
 
-  ApiClient api(TransportRole role) => ApiClient(
+  ApiClient api(TransportRole role) => ApiClient.browser(
     baseUrl: 'https://local-demo.invalid/api',
     // This session is ONLY for the intercepted in-memory client below.
     session: TransportSession(role: role, headers: () async => {}),

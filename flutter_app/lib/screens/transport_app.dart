@@ -99,6 +99,7 @@ class _TransportAppState extends State<TransportApp> {
             'status': driver.status,
           },
         );
+      case TransportRole.admin:
       case TransportRole.authority:
         final results = await Future.wait<Object>([
           BusService(api).list(),
@@ -190,7 +191,7 @@ class _TransportAppState extends State<TransportApp> {
   @override
   Widget build(BuildContext context) {
     final role = widget.session?.role;
-    final api = ApiClient(
+    final api = ApiClient.browser(
       baseUrl: widget.baseUrl,
       session: widget.session,
       client: client,

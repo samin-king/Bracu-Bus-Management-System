@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../models/trip.dart';
 import '../services/api_client.dart';
 import 'transport_theme.dart';
@@ -46,16 +47,18 @@ class PremiumDashboardContent extends StatelessWidget {
               hint: 'Connected campus fleet',
             ),
             (
-              label: role == TransportRole.authority
+              label: role.allows(TransportRole.authority)
                   ? 'Total drivers'
                   : 'Connected routes',
               value: metricValue(
-                role == TransportRole.authority ? data.drivers : data.routes,
+                role.allows(TransportRole.authority)
+                    ? data.drivers
+                    : data.routes,
               ),
-              icon: role == TransportRole.authority
+              icon: role.allows(TransportRole.authority)
                   ? Icons.badge_outlined
                   : Icons.alt_route_rounded,
-              hint: role == TransportRole.authority
+              hint: role.allows(TransportRole.authority)
                   ? 'People behind the journey'
                   : 'Your city, closer to campus',
             ),
@@ -72,20 +75,20 @@ class PremiumDashboardContent extends StatelessWidget {
             (
               label: role == TransportRole.student
                   ? 'My bookings'
-                  : role == TransportRole.authority
+                  : role.allows(TransportRole.authority)
                   ? 'Total routes'
                   : 'Booked passengers',
               value: metricValue(switch (role) {
                 TransportRole.student => data.bookings,
-                TransportRole.authority => data.routes,
+                TransportRole.authority || TransportRole.admin => data.routes,
                 TransportRole.driver => data.passengers,
               }),
-              icon: role == TransportRole.authority
+              icon: role.allows(TransportRole.authority)
                   ? Icons.route_outlined
                   : Icons.confirmation_number_outlined,
               hint: role == TransportRole.student
                   ? 'Your reserved journeys'
-                  : role == TransportRole.authority
+                  : role.allows(TransportRole.authority)
                   ? 'Routes across the city'
                   : 'Seats on your assigned trips',
             ),
@@ -133,7 +136,7 @@ class PremiumDashboardContent extends StatelessWidget {
                     child: HoverCard(
                       onTap: () => open(switch (metric.label) {
                         'Total buses' =>
-                          role == TransportRole.authority
+                          role.allows(TransportRole.authority)
                               ? 'Bus Management'
                               : role == TransportRole.student
                               ? 'Bus Booking'
@@ -147,7 +150,7 @@ class PremiumDashboardContent extends StatelessWidget {
                               ? 'Bus Booking'
                               : 'Trip Schedule',
                         _ =>
-                          role == TransportRole.authority
+                          role.allows(TransportRole.authority)
                               ? 'Trip Management'
                               : role == TransportRole.student
                               ? 'Bus Booking'
@@ -338,12 +341,9 @@ class PremiumDashboardContent extends StatelessWidget {
               const SizedBox(height: 10),
               Text(
                 switch (role) {
-                  TransportRole.student =>
-                    'Your routes, bookings and campus updates. All in one place.',
-                  TransportRole.driver =>
-                    'A clear view of your trips, passengers and the road ahead.',
-                  _ =>
-                    'Your transport network, thoughtfully connected in one workspace.',
+                  TransportRole.student => 'Your routes, bookings and campus updates. All in one place.',
+                  TransportRole.driver => 'A clear view of your trips, passengers and the road ahead.',
+                  _ => 'Your transport network, thoughtfully connected in one workspace.',
                 },
                 style: const TextStyle(
                   color: Color(0xffb5c5da),
@@ -512,7 +512,7 @@ class PremiumDashboardContent extends StatelessWidget {
   }
 
   Widget _community(BuildContext context) {
-    if (role != TransportRole.authority) return _profileCard(context);
+    if (!role.allows(TransportRole.authority)) return _profileCard(context);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(23),
@@ -556,12 +556,9 @@ class PremiumDashboardContent extends StatelessWidget {
             const SizedBox(height: 9),
             Text(
               switch (role) {
-                TransportRole.student =>
-                  'Reserve your seat, check your route and stay up to date with your university community.',
-                TransportRole.driver =>
-                  'Your work connects our community. Check assignments and keep passengers informed.',
-                _ =>
-                  'Coordinate people, routes and schedules with clarity. A thoughtful commute starts with you.',
+                TransportRole.student => 'Reserve your seat, check your route and stay up to date with your university community.',
+                TransportRole.driver => 'Your work connects our community. Check assignments and keep passengers informed.',
+                _ => 'Coordinate people, routes and schedules with clarity. A thoughtful commute starts with you.',
               },
               style: const TextStyle(
                 fontSize: 11,

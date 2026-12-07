@@ -1,6 +1,8 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+
 import '../screens/transport_app.dart';
 import '../design/premium_transport_shell.dart';
 import '../services/api_client.dart';
@@ -40,7 +42,7 @@ class _HostState extends State<AuthenticatedTransportHost> {
     }
     final data = jsonDecode(response.body) as Map<String, dynamic>;
     if (data['id'] == null ||
-        !['student', 'driver', 'authority'].contains(data['role'])) {
+        !['student', 'driver', 'authority', 'admin'].contains(data['role'])) {
       throw const ApiException('Invalid authenticated session response.');
     }
     return data;
@@ -74,8 +76,7 @@ class _HostState extends State<AuthenticatedTransportHost> {
         setState(() {
           session = null;
           account = const {};
-          error =
-              'Cannot verify your session. Check the authentication server and retry.';
+          error = 'Cannot verify your session. Check the authentication server and retry.';
         });
       }
     } finally {
@@ -126,8 +127,7 @@ class _HostState extends State<AuthenticatedTransportHost> {
         setState(() {
           session = null;
           account = const {};
-          error =
-              'Logout failed. Your server session may still be active. Check session and retry sign out.';
+          error = 'Logout failed. Your server session may still be active. Check session and retry sign out.';
         });
       }
     }

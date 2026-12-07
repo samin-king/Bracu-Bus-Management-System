@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../services/api_client.dart';
 import 'transport_theme.dart';
 import 'campus_illustration.dart';
@@ -207,12 +208,11 @@ class PremiumTransportShell extends StatelessWidget {
                                     child: Navigator(
                                       key: ValueKey(navigationKey),
                                       onGenerateRoute: (_) => PageRouteBuilder(
-                                        pageBuilder:
-                                            (
-                                              context,
-                                              animation,
-                                              secondaryAnimation,
-                                            ) => content(context),
+                                        pageBuilder: (
+                                          context,
+                                          animation,
+                                          secondaryAnimation,
+                                        ) => content(context),
                                         transitionDuration: const Duration(
                                           milliseconds: 180,
                                         ),
@@ -809,7 +809,7 @@ List<String> transportModules(TransportRole? role) => switch (role) {
     'Passenger List',
     'Notifications',
   ],
-  TransportRole.authority => [
+  TransportRole.authority || TransportRole.admin => [
     'Dashboard',
     'Bus Management',
     'Route Management',
