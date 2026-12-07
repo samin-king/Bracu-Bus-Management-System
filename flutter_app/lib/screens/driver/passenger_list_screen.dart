@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../design/transport_theme.dart';
 import '../../services/api_client.dart';
 import '../../widgets/role_gate.dart';
 
@@ -9,18 +10,16 @@ class PassengerListScreen extends StatelessWidget {
   final ApiClient api;
   @override
   Widget build(BuildContext context) => RoleGate(
-        api: api,
-        role: TransportRole.driver,
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Passenger List')),
-          body: const SafeArea(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.all(24),
-              child: Text(
-                'Passenger information is unavailable. The existing backend does not expose a passenger or booking endpoint.',
-              ),
-            ),
-          ),
-        ),
-      );
+    api: api,
+    role: TransportRole.driver,
+    builder: (_) => Scaffold(
+      appBar: AppBar(title: const Text('Passenger List')),
+      body: const PolishedState(
+        title: 'Passenger information is unavailable',
+        message:
+            'The BRACU Transport backend does not expose a passenger or booking endpoint.',
+        icon: Icons.groups_outlined,
+      ),
+    ),
+  );
 }

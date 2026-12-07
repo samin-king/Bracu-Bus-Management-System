@@ -4,6 +4,6 @@ import '../management_screen.dart';
 import '../../models/driver.dart';
 
 class DriverScreen extends ManagementScreen<Driver> {
-  DriverScreen({super.key, required ApiClient api})
-      : super(service: DriverService(api), title: 'Drivers', kind: 'driver');
+  DriverScreen({super.key, required ApiClient api, super.enableTools})
+    : super(service: DriverService(api), title: 'Drivers', kind: 'driver');
 }
