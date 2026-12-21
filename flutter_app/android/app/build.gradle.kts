@@ -33,6 +33,14 @@ android {
     }
 
     buildTypes {
+        debug {
+            manifestPlaceholders["allowDebugHttp"] = "true"
+            if (providers.gradleProperty("usbDeviceTest").orNull == "true") {
+                manifestPlaceholders["allowDebugHttp"] = "false"
+                applicationIdSuffix = ".usbtest"
+                versionNameSuffix = "-usb-test"
+            }
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

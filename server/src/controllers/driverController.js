@@ -9,6 +9,10 @@ export function driverController(db) {
   me:async(req,res)=>res.json(await service.get(req.driverId)),
   create:async(req,res)=>{const driver=await service.create(validateDriver(req.body));res.location('/api/drivers/'+driver.id).status(201).json(driver);},
   update:async(req,res)=>res.json(await service.update(id(req.params.id),validateDriver(req.body))),
+  passengers:async(req,res)=>{
+   res.set('Cache-Control','private, no-store');
+   res.json(await service.passengers(req.driverId,req.params.tripId ? id(req.params.tripId) : null));
+  },
   trips:async(req,res)=>{
    const driverId=req.params.id==='me'?req.driverId:id(req.params.id);
    if(driverId!==req.driverId) throw new HttpError(403,'Cannot retrieve another driver trips');

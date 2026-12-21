@@ -44,7 +44,7 @@ export function createAuthenticatedApp({config, pool, provider = createGooglePro
   const authority = (req, res, next) => req.transportRole === 'authority' ? next() : res.status(403).json({error: 'Authority permission required'});
   const driver = (req, res, next) => req.transportRole === 'driver' ? next() : res.status(403).json({error: 'Driver permission required'});
   app.use('/api', (req, res, next) => {
-    const isDriverEndpoint = /^\/drivers\/(me(?:\/trips)?|\d+\/trips)\/?$/.test(req.path)
+    const isDriverEndpoint = /^\/drivers\/(me(?:\/trips(?:\/\d+\/passengers)?|\/passengers)?|\d+\/trips)\/?$/.test(req.path)
       || /^\/trips\/\d+\/(start|stop)\/?$/.test(req.path);
     return (isDriverEndpoint ? driver : authority)(req, res, next);
   });

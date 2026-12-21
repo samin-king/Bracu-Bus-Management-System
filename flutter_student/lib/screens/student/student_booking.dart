@@ -4,6 +4,7 @@ import '../../models/booking.dart';
 import '../../state/booking_state.dart';
 import '../../widgets/booking_summary.dart';
 import '../../widgets/seat_map.dart';
+import '../../widgets/saved_route.dart';
 import '../../widgets/trip_stops.dart';
 import '../../models/transport.dart';
 import 'bus_routes.dart';
@@ -159,6 +160,7 @@ class _StudentBookingScreenState extends State<StudentBookingScreen>
                         child: Text(state.selectedRoute == null
                             ? 'Select route'
                             : '${state.selectedRoute!.name} · ${state.selectedRoute!.direction}')),
+                    SavedRoutePanel(state: state),
                     if (state.selectedRoute != null)
                       TextButton(
                           onPressed: () => Navigator.push(

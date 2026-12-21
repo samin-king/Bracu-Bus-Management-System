@@ -79,6 +79,13 @@ class Fixture {
     } else if (path.endsWith('/driver')) {
       final id = (jsonDecode(request.body) as Map)['driver_id'];
       data = {...trip(), 'driver_id': id, 'driver': id == null ? null : driver};
+    } else if (path == 'drivers/me/passengers') {
+      data = [];
+    } else if (path == 'drivers/me/trips/1/passengers') {
+      data = [{'route':'Campus', 'date':'2030-01-02', 'time':'06:30', 'passengers':[
+        {'name':'Student One','seat':4,'standing':false},
+        {'name':'Student Two','seat':null,'standing':true},
+      ]}];
     } else if (path == 'drivers/me') {
       data = {...driver, if (inactive) 'status': 'INACTIVE'};
     } else if (path == 'drivers/me/trips') {
@@ -494,7 +501,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No assigned trips.'), findsOneWidget);
   });
-  testWidgets('passenger screen is honest and makes no unsupported API call', (
+  testWidgets('driver opens only the selected trip and sees seated and standing passengers', (
     tester,
   ) async {
     final f = Fixture();
@@ -503,8 +510,11 @@ void main() {
     await reveal(tester, 'View passengers');
     await tester.tap(find.text('View passengers'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('does not expose a passenger'), findsOneWidget);
-    expect(f.requests.length, count);
+    expect(find.text('Student One'), findsOneWidget);
+    expect(find.text('Seat 4'), findsOneWidget);
+    expect(find.text('Standing'), findsOneWidget);
+    expect(f.requests.length, count + 1);
+    expect(f.requests.last.url.path, '/api/drivers/me/trips/1/passengers');
   });
   testWidgets('assignment saves scheduled trip with selected active driver', (
     tester,

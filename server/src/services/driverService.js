@@ -28,6 +28,40 @@ export function driverService(db) {
    if(!result.rows.length) throw new HttpError(404,'Driver not found');
    return result.rows[0];
   },
+  passengers:async(driverId,tripId)=>{
+   // Read current assignment and confirmed seats in one statement, including
+   // both the dated trips and the separately provisioned official schedules.
+   const {rows}=await db.query(`
+    WITH assigned AS (
+     SELECT t.id::text AS key,t.travel_date,t.departure_time,r.route_name AS route
+     FROM trips t JOIN routes r ON r.id=t.route_id
+     WHERE t.driver_id=$1 AND ($2::int IS NULL OR t.id=$2)
+       AND t.status IN ('SCHEDULED','ACTIVE')
+     UNION ALL
+     SELECT DISTINCT 'schedule:'||s.id,b.travel_date,s.departure_time,s.label
+     FROM driver_schedule_links l
+     JOIN transport_drivers td ON td.id=l.transport_driver_id AND td.active
+     JOIN transport_schedules s ON s.driver_id=td.id AND s.active AND s.verified
+     JOIN bookings b ON b.schedule_id=s.id AND b.trip_id='schedule:'||s.id
+     WHERE $2 IS NULL AND l.driver_id=$1 AND b.status='confirmed'
+       AND b.travel_date >= (now() AT TIME ZONE 'Asia/Dhaka')::date
+       AND b.travel_date BETWEEN s.effective_from AND COALESCE(s.effective_to,'infinity'::date)
+       AND EXTRACT(DOW FROM b.travel_date)::int=ANY(s.service_days)
+       AND NOT EXISTS (SELECT 1 FROM transport_service_exceptions e WHERE e.travel_date=b.travel_date)
+    )
+    SELECT a.key AS trip,a.route,to_char(a.travel_date,'YYYY-MM-DD') AS date,
+      to_char(a.departure_time,'HH24:MI') AS time,
+      COALESCE(json_agg(json_build_object('name',u.name,'seat',b.seat_number,'standing',b.standing)
+       ORDER BY b.seat_number NULLS LAST,u.name) FILTER (WHERE u.id IS NOT NULL),'[]') AS passengers
+    FROM assigned a JOIN drivers d ON d.id=$1 AND d.status='ACTIVE'
+    LEFT JOIN bookings b ON b.trip_id=a.key AND b.travel_date=a.travel_date AND b.status='confirmed'
+      AND ((b.schedule_id IS NULL AND a.key NOT LIKE 'schedule:%') OR a.key='schedule:'||b.schedule_id)
+    LEFT JOIN users u ON u.id=b.student_id
+    GROUP BY a.key,a.route,a.travel_date,a.departure_time ORDER BY a.travel_date,a.departure_time,a.key
+   `,[driverId,tripId]);
+   if(tripId!==null && !rows.length) throw new HttpError(404,'Assigned trip not found');
+   return rows;
+  },
   trips:async driverId=>{
    await get(driverId);
    return resourceService(db,'trip').listForDriver(driverId);

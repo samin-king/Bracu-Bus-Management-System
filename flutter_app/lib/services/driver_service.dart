@@ -6,6 +6,15 @@ import 'trip_service.dart';
 
 class DriverService extends ResourceService<Driver> {
   DriverService(ApiClient api) : super(api, 'drivers', Driver.new);
+  Future<List<Map<String, dynamic>>> passengers(int? tripId) async {
+    api.requireRole(TransportRole.driver);
+    final path = tripId == null
+        ? 'drivers/me/passengers'
+        : 'drivers/me/trips/$tripId/passengers';
+    final rows = await api.request(path) as List;
+    return rows.cast<Map<String, dynamic>>();
+  }
+
   Future<Driver> me() async {
     api.requireRole(TransportRole.driver);
     return decode(await api.request('drivers/me'));

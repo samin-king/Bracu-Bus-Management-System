@@ -130,13 +130,14 @@ class _DashboardBodyState extends State<_DashboardBody> {
               RecordCard(
                 record: trip,
                 children: [
+                  if (trip.action != null)
                   TextButton(
                     onPressed: () => Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder:
                             widget.passengerBuilder ??
-                            (_) => PassengerListScreen(api: widget.api),
+                            (_) => PassengerListScreen(api: widget.api, tripId: trip.id),
                       ),
                     ),
                     child: const Text('View passengers'),

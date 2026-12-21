@@ -41,7 +41,21 @@ test('all four members share verified sessions, transport trips and complaints',
   assert.equal((await student.get('/api/notifications/unread-count').expect(200)).body.count,2);
   await student.patch('/api/notifications/read-all').set('Origin',config.frontendUrl).expect(200);
   assert.equal((await student.get('/api/notifications/unread-count').expect(200)).body.count,0);
+  await client.query("INSERT INTO drivers(name,license_number) VALUES ('One','D1'),('Two','D2')");
+  await client.query("INSERT INTO users(google_subject,name,email,role,driver_id) VALUES ('d1','One','driver@g.bracu.ac.bd','driver',1)");
+  await client.query("UPDATE trips SET driver_id=1 WHERE id=1");
+  const driver=request.agent(app), path='/api/drivers/me/trips/1/passengers';
+  await login(driver,'driver@g.bracu.ac.bd');
+  await request(app).get(path).expect(401);
+  for(const agent of [student,authority]) assert.ok([401,403].includes((await agent.get(path)).status));
+  const manifest=(await driver.get(path).expect(200)).body;
+  assert.deepEqual(manifest[0].passengers,[{name:'Student',seat:1,standing:false}]);
+  await client.query('UPDATE trips SET driver_id=2 WHERE id=1');
+  await driver.get(path).expect(404);
+  assert.deepEqual((await driver.get('/api/drivers/me/passengers').expect(200)).body,[]);
+  await client.query('UPDATE trips SET driver_id=1 WHERE id=1');
   await post(student,'/api/student/bookings/'+booking.id+'/cancel',{}).expect(200);
+  assert.deepEqual((await driver.get(path).expect(200)).body[0].passengers,[]);
   await post(student,'/api/auth/logout',{}).expect(204);
   await student.get('/api/student/bookings').expect(401);
  }finally{await engine.close();}
@@ -73,7 +87,9 @@ test('upgrades the four-file local ledger without overwriting fleet or transport
   await migrate(client);await migrate(client);
   assert.deepEqual((await client.query("SELECT bus_number,capacity,standing_capacity FROM buses")).rows,[{bus_number:'UPGRADE-FIXTURE',capacity:37,standing_capacity:0}]);
   assert.deepEqual((await client.query('SELECT role FROM transport_account_roles')).rows,[{role:'authority'}]);
-  assert.equal((await client.query('SELECT name FROM schema_migrations')).rows.length,11);
+  const migrations=(await client.query('SELECT name FROM schema_migrations')).rows;
+  assert.equal(migrations.length,12);
+  assert.ok(migrations.some(row=>row.name==='007_driver_schedule_links.sql'));
  } finally {await engine.close();}
 });
 

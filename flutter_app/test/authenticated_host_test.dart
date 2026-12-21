@@ -46,6 +46,7 @@ class _TestApi {
         'gender_verified': true,
       },
       '/api/student/trips': [],
+      '/api/student/saved-route/ready': {'savedRoute': null, 'booking': null},
       '/api/student/bookings': [],
       '/api/student/transport/access': {'transportAdmin': false},
       '/api/complaints': [],
@@ -207,6 +208,7 @@ void main() {
       containsAll([
         'GET /api/student/profile',
         'GET /api/student/trips',
+        'GET /api/student/saved-route/ready',
         'GET /api/student/bookings',
         'GET /api/complaints',
         'GET /api/feedback',
@@ -240,11 +242,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Trip completed'), findsOneWidget);
     await _open(tester, 'Passenger List');
-    expect(find.text('Passenger information is unavailable'), findsOneWidget);
+    expect(find.text('No confirmed passengers'), findsOneWidget);
     expect(api.requests.toSet(), {
       'GET /api/auth/me',
       'GET /api/drivers/me',
       'GET /api/drivers/me/trips',
+      'GET /api/drivers/me/passengers',
       'POST /api/trips/1/start',
       'POST /api/trips/1/stop',
     });

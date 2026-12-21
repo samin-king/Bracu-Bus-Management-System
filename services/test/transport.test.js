@@ -1,4 +1,25 @@
 import test from 'node:test';
+import {driverService} from '../../server/src/services/driverService.js';
+
+test('official standing passengers require a verified driver link and current assignment',async t=>{
+  const s=await setup(t);
+  const {pattern,input}=await s.ready();
+  const [trip]=(await s.get('/api/student/trips?date=2030-01-02').expect(200)).body;
+  const booking=(await s.write('post','/api/student/bookings',{
+    tripId:trip.id,travelDate:'2030-01-02',standing:true,
+    pickupStopId:pattern.stops[0].id,dropoffStopId:pattern.stops.at(-1).id
+  },1).expect(201)).body;
+  await s.pool.query("INSERT INTO drivers(name,license_number) VALUES('Driver','DL1')");
+  const list=()=>driverService(s.pool).passengers(1,null);
+  assert.deepEqual(await list(),[]);
+  await s.pool.query('INSERT INTO driver_schedule_links VALUES(1,$1)',[input.driverId]);
+  assert.deepEqual((await list())[0].passengers,[{name:'Student',seat:null,standing:true}]);
+  await s.pool.query("UPDATE drivers SET status='INACTIVE' WHERE id=1");
+  assert.deepEqual(await list(),[]);
+  await s.pool.query("UPDATE drivers SET status='ACTIVE' WHERE id=1");
+  await s.write('post','/api/student/bookings/'+booking.id+'/cancel',{},1).expect(200);
+  assert.deepEqual(await list(),[]);
+});
 import { migrate } from '../../server/src/utils/database.js';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

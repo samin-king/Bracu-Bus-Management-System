@@ -4,6 +4,8 @@ import { requireDriver } from '../middleware/driverIdentity.js';
 export const wrap=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
 export function driverRoutes(db,authorizeManagement) {
  const router=Router(),c=driverController(db);
+ router.get('/me/passengers',requireDriver,wrap(c.passengers));
+ router.get('/me/trips/:tripId/passengers',requireDriver,wrap(c.passengers));
  router.get('/me',requireDriver,wrap(c.me));
  router.get('/:id/trips',requireDriver,wrap(c.trips));
  router.get('/',authorizeManagement,wrap(c.list));
