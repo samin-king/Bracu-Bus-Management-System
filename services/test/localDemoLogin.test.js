@@ -27,3 +27,19 @@ test('local password uses existing account role, rotates a server session and ne
  const disabled=createApp({config:{...config,localDemoLogin:false},pool,store:new session.MemoryStore()});
  await request(disabled).post('/api/auth/development/password-login').send({email:user.email,password}).expect(404);
 });
+
+test('desktop email-only login requires localhost Host, localhost Origin and configured account; LAN cannot use it',async()=>{
+ const config=loadAuthConfig({...env,LOCAL_DESKTOP_LOGIN:'true'});
+ const user={id:1,name:'Local Student',email:env.LOCAL_DEMO_EMAIL,role:'student'};
+ const pool={async query(sql){if(sql.startsWith('SELECT id FROM users'))return {rows:[{id:1}]};if(sql.startsWith('SELECT * FROM users'))return {rows:[user]};throw new Error('Unexpected query');}};
+ const app=createApp({config,pool,store:new session.MemoryStore()});
+ const login=(host,origin,email=user.email)=>request(app).post('/api/auth/development/email-login').set('Host',host).set('Origin',origin).send({email});
+ const response=await login('localhost:5173','http://localhost:5173').expect(200);assert.equal(response.body.user.role,'student');
+ await login('192.168.0.103:5173','http://192.168.0.103:5173').expect(403);
+ await login('192.168.0.103:5173','http://localhost:5173').expect(403);
+ await login('localhost:5173','http://192.168.0.103:5173').expect(403);
+ await login('localhost:5173','http://localhost:5173','admin.transport@g.bracu.ac.bd').expect(401);
+ await request(app).post('/api/auth/logout').set('Origin','http://localhost:5173').set('Cookie',response.headers['set-cookie']).expect(204);
+ await request(app).post('/api/auth/logout').set('Origin','http://evil.example').expect(403);
+ assert.throws(()=>loadAuthConfig({...env,LOCAL_DEMO_LOGIN:'false',LOCAL_DESKTOP_LOGIN:'true'}));
+});

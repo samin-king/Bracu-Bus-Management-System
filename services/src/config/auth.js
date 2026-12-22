@@ -6,6 +6,8 @@ export function loadAuthConfig(env = process.env) {
     (env.VERCEL_PROJECT_PRODUCTION_URL || env.VERCEL_URL);
   const frontendUrl = env.FRONTEND_URL || (vercel && deploymentHost ? `https://${deploymentHost}` : undefined);
   const localDemoLogin=localDemoEnabled(env);
+  if(env.LOCAL_DESKTOP_LOGIN==='true'&&!localDemoLogin)throw new Error('Local desktop login requires local demo mode');
+  const localDesktopOrigins=env.LOCAL_DESKTOP_LOGIN==='true' ? ['localhost','127.0.0.1'].map(host=>{const u=new URL(frontendUrl);u.hostname=host;return u.origin;}) : [];
   const devDirectLogin=localDirectLoginEnabled(env);
   const devEmailLogin=localEmailLoginEnabled(env);
   const smtpPort=Number(env.SMTP_PORT || 587);
@@ -31,7 +33,7 @@ export function loadAuthConfig(env = process.env) {
   if (!Number.isFinite(ttlHours) || ttlHours <= 0 || ttlHours > 24) throw new Error('SESSION_TTL_HOURS must be greater than zero and at most 24');
   const secure = env.SESSION_COOKIE_SECURE === 'true' || production;
   return {
-    localDemoLogin,localDemoEmail:env.LOCAL_DEMO_EMAIL,localDemoPasswordHash:env.LOCAL_DEMO_PASSWORD_HASH,devDirectLogin,devEmailLogin,nodeEnv:env.NODE_ENV,smtpHost:env.SMTP_HOST,smtpPort,smtpSecure:env.SMTP_SECURE==='true',smtpUser:env.SMTP_USER,smtpPassword:env.SMTP_PASSWORD,emailFrom:env.EMAIL_FROM,
+    localDesktopOrigins,localDemoLogin,localDemoEmail:env.LOCAL_DEMO_EMAIL,localDemoPasswordHash:env.LOCAL_DEMO_PASSWORD_HASH,devDirectLogin,devEmailLogin,nodeEnv:env.NODE_ENV,smtpHost:env.SMTP_HOST,smtpPort,smtpSecure:env.SMTP_SECURE==='true',smtpUser:env.SMTP_USER,smtpPassword:env.SMTP_PASSWORD,emailFrom:env.EMAIL_FROM,
     databaseUrl: env.DATABASE_URL, clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET,
     callbackUrl: hasClientId ? env.GOOGLE_CALLBACK_URL : undefined, frontendUrl: new URL(frontendUrl).origin,
     domain, emailPattern: env.BRACU_STUDENT_EMAIL_PATTERN ? new RegExp(`^(?:${env.BRACU_STUDENT_EMAIL_PATTERN})$`, 'i') : null,

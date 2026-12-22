@@ -12,7 +12,8 @@ export function requireAuth(service) {
 }
 export function requireSameOrigin(config) {
   return (req, res, next) => {
-    if (req.get('origin') !== config.frontendUrl) return next(new AuthError('invalid_origin', 403));
+    const desktop=config.localDemoLogin&&config.nodeEnv==='development'&&!config.serverless&&config.localDesktopOrigins?.includes(req.get('origin'));
+    if (req.get('origin') !== config.frontendUrl && !desktop) return next(new AuthError('invalid_origin', 403));
     next();
   };
 }

@@ -14,6 +14,9 @@ export function authRoutes(service, config) {
     router.post('/development/password-login',(req,res,next)=>['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)?next():res.status(403).json({error:'loopback_proxy_required'}),limiter,requireSameOrigin(config),json({limit:'16kb'}),wrap(controller.localDemoLogin));
   }
   router.all('/development/password-login',(req,res)=>res.status(404).json({error:'not_found'}));
+  if(config.localDemoLogin&&config.nodeEnv==='development'&&!config.serverless&&config.localDesktopOrigins?.length){
+    router.post('/development/email-login',limiter,(req,res,next)=>isLoopbackLoginRequest(req)&&config.localDesktopOrigins.includes(req.get('origin'))?next():res.status(403).json({error:'desktop_loopback_required'}),json({limit:'16kb'}),wrap(controller.localDesktopLogin));
+  }
   if (config.devDirectLogin && config.nodeEnv==='development' && localDirectLoginEnabled({DEV_DIRECT_LOGIN:'true',NODE_ENV:config.nodeEnv,DATABASE_URL:config.databaseUrl,FRONTEND_URL:config.frontendUrl})) {
     router.post('/development/email-login', (req,res,next)=>isLoopbackLoginRequest(req)?next():res.status(403).json({error:'loopback_required'}),
       limiter,requireSameOrigin(config),json({limit:'16kb'}),wrap(controller.developmentLogin));
