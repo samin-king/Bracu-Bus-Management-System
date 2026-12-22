@@ -11,6 +11,8 @@ const messages = {
 };
 
 export default function Login() {
+  const localDemo=import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEMO_LOGIN==='true';
+  const [password,setPassword]=useState('');
   const { authenticated, loading, error, refresh, user } = useAuth();
   const [email,setEmail]=useState(''),[emailError,setEmailError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
   const [token,setToken]=useState(()=>{const value=new URLSearchParams(window.location.hash.slice(1)).get('email_token');if(value) window.history.replaceState(null,'',window.location.pathname+window.location.search);return value;});
@@ -18,7 +20,7 @@ export default function Login() {
   async function submitEmail(event){
     event.preventDefault();setEmailError('');setNotice('');
     if(!/^[a-z]+(?:\.[a-z]+){0,7}@g\.bracu\.ac\.bd$/i.test(email)||email.split('@')[0].length>64){setEmailError('Enter your complete BRACU email.');return;}
-    setBusy(true);try{const result=await authApi.requestEmail(email);if(result.authenticated){await refresh();}else{setNotice(result.message);}}catch(error){setEmailError(error.message);}finally{setBusy(false);}
+    setBusy(true);try{const result=localDemo?await authApi.localDemoLogin(email,password):await authApi.requestEmail(email);setPassword('');if(result.authenticated){await refresh();}else{setNotice(result.message);}}catch(error){setEmailError(error.message);}finally{setBusy(false);}
   }
   async function verify(){setBusy(true);setEmailError('');try{await authApi.verifyEmail(token);await refresh();}catch(error){setEmailError(error.message);}finally{setBusy(false);}}
   const [params] = useSearchParams();
@@ -55,7 +57,8 @@ export default function Login() {
                 <input id="bracu-email" name="email" type="email" inputMode="email" autoComplete="email"
                   placeholder="your.name@g.bracu.ac.bd" value={email} disabled={busy}
                   aria-describedby="email-help" onChange={e => setEmail(e.target.value)} />
-                <button className="auth-email-button" disabled={busy} type="submit">Login</button>
+                {localDemo&&<><label htmlFor="demo-password">Local demo password</label><input id="demo-password" type="password" autoComplete="current-password" value={password} maxLength={256} disabled={busy} onChange={e=>setPassword(e.target.value)}/><p className="auth-note">Local Wi-Fi demo · email verification is not required.</p></>}
+                <button className="auth-email-button" disabled={busy || (localDemo&&!password)} type="submit">Login</button>
               </form>
               {token && <button className="auth-email-button" disabled={busy} onClick={verify}>Verify email and sign in</button>}
               {emailError && <p role="alert" className="auth-error">{emailError}</p>}{notice && <p role="status" className="auth-status">{notice}</p>}

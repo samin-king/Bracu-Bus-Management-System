@@ -11,5 +11,5 @@ const pool = createPool(config);
 await pool.query('SELECT 1 FROM users LIMIT 1');
 await pool.query('SELECT 1 FROM auth_sessions LIMIT 1');
 const tripCatalog = createBookingTripCatalog(pool);
-const server = createApp({ config, pool, tripCatalog }).listen(Number(process.env.PORT || 3000), config.devDirectLogin ? '127.0.0.1' : undefined, () => console.log('BRACU API listening'));
+const server = createApp({ config, pool, tripCatalog }).listen(Number(process.env.PORT || 3000), (config.devDirectLogin||config.localDemoLogin) ? '127.0.0.1' : undefined, () => console.log('BRACU API listening'));
 for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => server.close(async () => { await pool.end(); process.exit(0); }));

@@ -10,7 +10,7 @@ export function createVercelHandler({ env = process.env, poolFactory = createPoo
   return function handler(req, res) {
     if (!app) {
       try {
-        for (const flag of ['DEV_DIRECT_LOGIN', 'DEV_EMAIL_LOGIN', 'ENABLE_DEV_DRIVER_AUTH']) {
+        for (const flag of ['LOCAL_DEMO_LOGIN', 'DEV_DIRECT_LOGIN', 'DEV_EMAIL_LOGIN', 'ENABLE_DEV_DRIVER_AUTH']) {
           if (env[flag] === 'true') throw new Error('Development authentication is forbidden on Vercel');
         }
         const config = loadAuthConfig({ ...env, NODE_ENV: 'production', VERCEL: '1' });
