@@ -2,22 +2,25 @@ import React,{useEffect,useRef,useState} from 'react';
 import {useLocation,useNavigate} from 'react-router-dom';
 import {savedRouteApi as api} from '../services/savedRouteApi.js';
 export function SavedRouteRedirect({studentId}) {
- const navigate=useNavigate(),location=useLocation(),path=useRef(location.pathname),seen=useRef(new Set());path.current=location.pathname;
+ const navigate=useNavigate(),location=useLocation(),path=useRef(location.pathname),seen=useRef(new Set()),navigateRef=useRef(navigate);path.current=location.pathname;navigateRef.current=navigate;
  useEffect(()=>{
   let active=true,pending=false;seen.current.clear();
   async function check(){
    if(pending||document.visibilityState==='hidden')return;pending=true;
    try{const {booking}=await api.ready();if(!active||!booking)return;
-    const key=booking.tripId+':'+booking.travelDate;if(seen.current.has(key))return;
-    seen.current.add(key);
+    const key=booking.tripId+':'+booking.travelDate,storageKey='bracu:saved-route-redirect:'+studentId+':'+key;
+    if(seen.current.has(key))return;
+    try{if(sessionStorage.getItem(storageKey))return;}catch{/* In-memory guard remains available if browser storage is blocked. */}
     // Never discard a booking review, seat selection, complaint draft or profile form.
-    if(path.current!=='/'&&path.current!=='/tracking'){seen.current.delete(key);return;}
-    navigate('/book?'+new URLSearchParams({variant:booking.variantId,direction:booking.direction,date:booking.travelDate,schedule:booking.scheduleId}));
+    if(path.current!=='/'&&path.current!=='/tracking')return;
+    seen.current.add(key);
+    try{sessionStorage.setItem(storageKey,'1');}catch{/* Keep the in-memory guard. */}
+    navigateRef.current('/book?'+new URLSearchParams({variant:booking.variantId,direction:booking.direction,date:booking.travelDate,schedule:booking.scheduleId}));
    }catch{/* Keep the current page usable when a background check fails. */}finally{pending=false;}
   }
   check();const timer=setInterval(check,30000);window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);
   return()=>{active=false;clearInterval(timer);window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check);};
- },[studentId,navigate]);
+ },[studentId]);
  return null;
 }
 export function SaveRouteButton({variantId,routeName}) {

@@ -10,6 +10,11 @@ async function establishSession(req,user,config){
 }
 export function createAuthController(service, config) {
   return {
+    async localDemoLogin(req,res) {
+      const user=await service.localDemoLogin(req.body?.email,req.body?.password);
+      await establishSession(req,user,config);
+      res.json({authenticated:true,user});
+    },
     async developmentLogin(req,res) {
       const user=await service.developmentLogin(req.body?.email);
       await establishSession(req,user,config);

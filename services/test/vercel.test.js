@@ -30,7 +30,7 @@ test('actual function entrypoint imports without startup secrets; config failure
   const handler=createVercelHandler({env:{}});
   const result=await request(handler).get('/api/auth/me').expect(503);
   assert.equal(result.body.error,'service_not_configured');
-  for(const flag of ['DEV_DIRECT_LOGIN','DEV_EMAIL_LOGIN','ENABLE_DEV_DRIVER_AUTH']) {
+  for(const flag of ['LOCAL_DEMO_LOGIN','DEV_DIRECT_LOGIN','DEV_EMAIL_LOGIN','ENABLE_DEV_DRIVER_AUTH']) {
     await request(createVercelHandler({env:{...env,[flag]:'true'}})).get('/api/auth/me').expect(503);
   }
 });
