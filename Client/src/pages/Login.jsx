@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth.js';
 import {roleHome} from '../services/roleHome.js';
+import {isDesktopHost} from '../services/localLoginMode.js';
 import { authApi } from '../services/authApi.js';
 
 const messages = {
@@ -11,7 +12,7 @@ const messages = {
 };
 
 export default function Login() {
-  const localDemo=import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEMO_LOGIN==='true';
+  const localDemo=import.meta.env.DEV && import.meta.env.VITE_LOCAL_DEMO_LOGIN==='true' && !isDesktopHost();
   const [password,setPassword]=useState('');
   const { authenticated, loading, error, refresh, user } = useAuth();
   const [email,setEmail]=useState(''),[emailError,setEmailError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);

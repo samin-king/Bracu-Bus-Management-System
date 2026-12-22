@@ -47,6 +47,14 @@ export function validateBracuEmail(value,config={}) {
 }
 export function createAuthService({ pool, provider, config, sendEmail }) {
   return {
+    async localDesktopLogin(email) {
+      if(!config.localDemoLogin||config.nodeEnv!=='development'||config.serverless||!config.localDesktopOrigins?.length)throw new AuthError('not_found',404);
+      if(typeof email!=='string'||email.toLowerCase()!==config.localDemoEmail)throw new AuthError('invalid_demo_credentials',401);
+      const row=(await pool.query('SELECT id FROM users WHERE email=$1',[config.localDemoEmail])).rows[0];
+      const user=row?await this.findUser(row.id):null;
+      if(!user)throw new AuthError('invalid_demo_credentials',401);
+      return user;
+    },
     async localDemoLogin(email,password) {
       if(!config.localDemoLogin||config.nodeEnv!=='development'||config.serverless)throw new AuthError('not_found',404);
       if(!verifyLocalDemoPassword(password,config.localDemoPasswordHash)||typeof email!=='string'||email.toLowerCase()!==config.localDemoEmail)throw new AuthError('invalid_demo_credentials',401);

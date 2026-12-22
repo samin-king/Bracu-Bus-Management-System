@@ -290,3 +290,12 @@ HTTPS if confidentiality on the network is required. This mode is not a public
 login or a replacement for production email verification. No real password is
 included in the repository. `.local/phone-demo.env` and
 `.local/phone-demo-password.txt` must remain ignored.
+
+To use email-only login on the same Mac while phones still require the demo
+password, also opt in with `LOCAL_DESKTOP_LOGIN=true`. Open the Mac app through
+`http://localhost:5173` (or `127.0.0.1` on the configured frontend port). This path
+accepts only the configured existing demo account and requires matching loopback
+Host, loopback Origin and loopback backend peer. Phones using the LAN IP cannot
+use that email-only endpoint. Both exact localhost origins and the configured LAN
+origin are accepted for normal authenticated writes; other origins remain blocked.
+The desktop option requires local demo mode and defaults to false in examples.
