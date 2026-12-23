@@ -15,6 +15,8 @@ import 'package:bracu_transport/screens/driver/driver_screen.dart';
 import 'package:bracu_transport/screens/driver/driver_assignment_screen.dart';
 import 'package:bracu_transport/screens/driver/driver_dashboard.dart';
 import 'package:bracu_transport/screens/driver/passenger_list_screen.dart';
+// Retain compatibility with Flutter 3.47 hosts during the Material package transition.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

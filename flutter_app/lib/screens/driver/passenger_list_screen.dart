@@ -1,3 +1,5 @@
+// Retain compatibility with Flutter 3.47 hosts during the Material package transition.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import '../../services/api_client.dart';

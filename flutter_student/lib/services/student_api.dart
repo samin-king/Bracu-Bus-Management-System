@@ -31,8 +31,7 @@ class ApiFailure implements Exception {
             'Future confirmed bookings prevent this schedule change.',
         'assignment_conflict':
             'This bus or driver has an overlapping assignment.',
-        'network':
-            'Connection failed. Refresh booking history before retrying a booking.',
+        'network': 'Connection failed. Refresh booking history before retrying a booking.',
       }[code] ??
       'Request failed: ${code.replaceAll('_', ' ')}.';
 }
@@ -58,8 +57,13 @@ class HttpStudentApi implements StudentApi {
   final String frontendOrigin;
   final Future<String> Function() sessionCookie;
   final HttpClient _client;
-  Future<dynamic> request(String path,
-      {Json? body, String namespace = '/api/student', String? method}) async {
+  void close() => _client.close(force: true);
+  Future<dynamic> request(
+    String path, {
+    Json? body,
+    String namespace = '/api/student',
+    String? method,
+  }) async {
     try {
       final req = await _client
           .openUrl(
@@ -101,10 +105,10 @@ class HttpStudentApi implements StudentApi {
           .toList();
   @override
   Future<Availability> seats(String trip, String date) async => Availability(
-        await request(
-          '/trips/${Uri.encodeComponent(trip)}/seats?date=${Uri.encodeQueryComponent(date)}',
-        ) as Json,
-      );
+    await request(
+      '/trips/${Uri.encodeComponent(trip)}/seats?date=${Uri.encodeQueryComponent(date)}',
+    ) as Json,
+  );
   @override
   Future<Booking> book(Json input) async =>
       Booking(await request('/bookings', body: input) as Json);
@@ -117,7 +121,7 @@ class HttpStudentApi implements StudentApi {
       Booking(await request('/bookings/${Uri.encodeComponent(id)}') as Json);
   @override
   Future<Booking> cancel(String id) async => Booking(
-        await request('/bookings/${Uri.encodeComponent(id)}/cancel', body: {})
-            as Json,
-      );
+    await request('/bookings/${Uri.encodeComponent(id)}/cancel', body: {})
+        as Json,
+  );
 }

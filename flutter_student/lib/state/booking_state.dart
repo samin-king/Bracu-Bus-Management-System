@@ -7,16 +7,19 @@ import '../models/transport.dart';
 
 class BookingState extends ChangeNotifier {
   BookingState(this.api, {TransportApi? transportApi})
-      : transportApi = transportApi ??
-            (api is HttpStudentApi ? HttpTransportApi(api) : null);
+    : transportApi =
+          transportApi ??
+          (api is HttpStudentApi ? HttpTransportApi(api) : null);
   final TransportApi? transportApi;
   RoutePattern? selectedRoute;
   String? pickupStopId, dropoffStopId;
   List<Trip> get visibleTrips => trips
-      .where((t) =>
-          selectedRoute == null ||
-          (t.json['variantId'] == selectedRoute!.variantId &&
-              t.direction == selectedRoute!.direction))
+      .where(
+        (t) =>
+            selectedRoute == null ||
+            (t.json['variantId'] == selectedRoute!.variantId &&
+                t.direction == selectedRoute!.direction),
+      )
       .toList();
   bool get validStops {
     final trip = availability?.trip;
@@ -45,11 +48,30 @@ class BookingState extends ChangeNotifier {
     await load();
   }
 
+  /// Prefill an existing trip only; never submits or opens a booking window.
+  Future<void> openSavedRoute(Json booking, RoutePattern route) async {
+    if (busy || hasSelection || uncertain) return;
+    selectedRoute = route;
+    date = booking['travelDate'] as String;
+    availability = null;
+    confirmed = null;
+    pickupStopId = null;
+    dropoffStopId = null;
+    clearSelection();
+    await load();
+    final trip = visibleTrips
+        .where((t) => t.id == booking['tripId'].toString())
+        .firstOrNull;
+    if (trip != null && !hasSelection && !busy) await selectTrip(trip);
+  }
+
   void choosePickup(String? value) {
     if (busy ||
-        availability?.trip.stops
-                .any((s) => s['id'] == value && s['pickupAllowed'] == true) !=
-            true) return;
+        availability?.trip.stops.any(
+              (s) => s['id'] == value && s['pickupAllowed'] == true,
+            ) !=
+            true)
+      return;
     pickupStopId = value;
     if (!validStops) dropoffStopId = null;
     notifyListeners();
@@ -61,11 +83,14 @@ class BookingState extends ChangeNotifier {
         .where((s) => s['id'] == pickupStopId)
         .firstOrNull;
     if (pickup == null ||
-        availability?.trip.stops.any((s) =>
-                s['id'] == value &&
-                s['dropoffAllowed'] == true &&
-                (s['sequence'] as int) > (pickup['sequence'] as int)) !=
-            true) return;
+        availability?.trip.stops.any(
+              (s) =>
+                  s['id'] == value &&
+                  s['dropoffAllowed'] == true &&
+                  (s['sequence'] as int) > (pickup['sequence'] as int),
+            ) !=
+            true)
+      return;
     dropoffStopId = value;
     notifyListeners();
   }

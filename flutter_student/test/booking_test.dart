@@ -1,5 +1,7 @@
 import 'dart:async';
 
+// Retain compatibility with Flutter 3.47 hosts during the Material package transition.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:bracu_student_booking/student_booking.dart';

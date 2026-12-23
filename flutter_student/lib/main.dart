@@ -1,3 +1,5 @@
+// Retain compatibility with Flutter 3.47 hosts during the Material package transition.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
 import 'student_booking.dart';
@@ -9,9 +11,9 @@ class StudentBookingApp extends StatelessWidget {
   final ConfirmedTicketBuilder? ticketBuilder;
   @override
   Widget build(BuildContext context) => MaterialApp(
-        theme: studentTheme(),
-        home: _BookingHost(api: api, ticketBuilder: ticketBuilder),
-      );
+    theme: studentTheme(),
+    home: _BookingHost(api: api, ticketBuilder: ticketBuilder),
+  );
 }
 
 class _BookingHost extends StatefulWidget {
