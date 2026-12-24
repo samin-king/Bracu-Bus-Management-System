@@ -13,3 +13,5 @@ export 'screens/student/bus_routes.dart';
 export 'screens/admin/transport_admin.dart';
 
 export 'services/student_features_api.dart';
+
+export 'screens/student/seat_selection.dart';

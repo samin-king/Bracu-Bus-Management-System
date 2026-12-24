@@ -28,14 +28,14 @@ class RoadRouting {
   Future<void> _queue = Future.value();
   DateTime? _last;
   bool _closed = false;
-  Future<RoadRoute> route(GeoPoint from, GeoPoint to) {
-    final key =
-        '${from.longitude},${from.latitude};${to.longitude},${to.latitude}';
+  Future<RoadRoute> route(GeoPoint from, GeoPoint to) => via([from, to]);
+  Future<RoadRoute> via(List<GeoPoint> waypoints) {
+    final key = waypoints.map((p) => '${p.longitude},${p.latitude}').join(';');
     if (_cache.containsKey(key)) return _cache[key]!;
     final pending = _queue.then((_) async {
       if (_closed) throw const FormatException('Routing was closed.');
-      if (!validCoordinates(from.latitude, from.longitude) ||
-          !validCoordinates(to.latitude, to.longitude)) {
+      if (waypoints.length < 2 ||
+          waypoints.any((p) => !validCoordinates(p.latitude, p.longitude))) {
         throw const FormatException('Location coordinates are unavailable.');
       }
       final delay = _last == null

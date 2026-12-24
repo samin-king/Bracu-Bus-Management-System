@@ -232,6 +232,7 @@ Future<void> edgeScroll(WidgetTester tester, Finder finder, double step) async {
   }
   expect(finder, findsWidgets);
 }
+
 Future<void> show(WidgetTester tester, Widget screen) async {
   tester.view.physicalSize = const Size(800, 1600);
   tester.view.devicePixelRatio = 1;
@@ -499,7 +500,9 @@ void main() {
         tester,
         SavedRoutesScreen(api: api, transport: FakeTransport()),
       );
-      await tester.tap(find.text('Replace'));
+      await tester.tap(find.text('Change saved route'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Uttara'));
       await tester.pumpAndSettle();
       expect(api.saved?['variantId'], '2');
       expect(api.routeWrites, 1);
@@ -652,19 +655,22 @@ void main() {
       expect(find.byType(FlutterMap), findsOneWidget);
       expect(find.textContaining('GPS not connected'), findsOneWidget);
       expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
-      await edgeScroll(tester,
+      await edgeScroll(
+        tester,
         find.text('House Building (Labaid Diagnostic)'),
         250,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('House Building (Labaid Diagnostic)'));
       await tester.pumpAndSettle();
-      await edgeScroll(tester,
+      await edgeScroll(
+        tester,
         find.textContaining('Approximate straight-line'),
         -200,
       );
       expect(find.textContaining('Approximate straight-line'), findsOneWidget);
-      await edgeScroll(tester,
+      await edgeScroll(
+        tester,
         find.widgetWithText(TextField, 'Find a stoppage'),
         -250,
       );
@@ -675,10 +681,7 @@ void main() {
       tester.testTextInput.hide();
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
-      await edgeScroll(tester,
-        find.text('No matching stoppages.'),
-        250,
-      );
+      await edgeScroll(tester, find.text('No matching stoppages.'), 250);
       expect(find.text('No matching stoppages.'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -698,10 +701,8 @@ void main() {
       expect(booking.availability?.trip.id, 'trip1');
       expect(backend.writes, 0);
       expect(booking.canSubmit, isFalse);
-      final navigation = tester.widget<NavigationBar>(
-        find.byType(NavigationBar),
-      );
-      expect(navigation.selectedIndex, 1);
+      expect(find.text('Select seats'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     },

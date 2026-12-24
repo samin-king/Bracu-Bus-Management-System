@@ -1,5 +1,7 @@
 # Integrated Android debug preview
 
+The student UI now uses a shared BRACU navy/blue theme, dashboard shortcuts, booking steps, colour-coded seat cards, ticket summaries and a single authenticated student header. Design tokens live in `flutter_student/lib/theme/student_theme.dart`; reusable layout pieces live in `flutter_student/lib/widgets/student_design.dart`, so later visual revisions can be made without changing booking services.
+
 The entry point now provides login, in-memory server-session handling and role-based navigation. Students open the existing `flutter_student` booking module through a path dependency; authority/admin and driver accounts open the existing transport modules. The backend remains the source of account roles, eligibility, capacity and booking windows. No backend or database changes are included.
 
 For a physical Android phone, enter the Mac frontend proxy origin (for example `http://192.168.0.103:5173`) on the login screen. Leave Frontend origin blank when identical; otherwise it must exactly match backend `FRONTEND_URL`. Use the existing local demo email and password, entered at runtime. Neither password nor cookie is embedded in the APK. The emulator uses `10.0.2.2` for the host Mac; configure Frontend origin separately if needed. The Mac server, Vite proxy and local database must be running. Only debug Android builds allow cleartext traffic. Use trusted Wi-Fi for local HTTP.
@@ -16,7 +18,7 @@ From the repository root run:
 ./scripts/build-debug-apk.sh http://192.168.0.103:5173
 ```
 
-The verified preview requires Android 7.0 (API 24) or later and an ARM64 device. Both Flutter packages pass analysis and 79 tests in total (42 student + 37 host); the APK signature also verifies. Physical-device execution has not been tested.
+The verified preview requires Android 7.0 (API 24) or later and an ARM64 device. Both Flutter packages pass analysis and 96 tests in total (59 student + 37 host); the APK signature also verifies. Physical-device execution has not been tested.
 
 The script runs analysis and tests for both packages, then builds an ARM64 Android debug APK. The phone server address can still be changed on the login screen after installation. The output is copied to `.local/artifacts/bracu-transport-debug.apk`. This private preview is not a signed production release and does not require USB installation: transfer the APK to your own Android phone and install it there.
 

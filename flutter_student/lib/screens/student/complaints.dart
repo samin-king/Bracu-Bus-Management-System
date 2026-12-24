@@ -1,6 +1,9 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../widgets/student_design.dart';
+import '../../theme/student_theme.dart';
+
 import '../../models/booking.dart';
 import '../../services/student_features_api.dart';
 import '../../state/booking_state.dart';
@@ -85,59 +88,77 @@ class _ComplaintsScreenState extends StudentFeatureState<ComplaintsScreen> {
   });
   @override
   Widget build(BuildContext context) => page('Complaints', [
-    sectionTitle(context, 'Submit a complaint'),
-    DropdownButtonFormField<String>(
-      initialValue: category,
-      isExpanded: true,
-      decoration: const InputDecoration(labelText: 'Complaint category'),
-      items: complaintCategories.keys
-          .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-          .toList(),
-      onChanged: busy ? null : (v) => setState(() => category = v!),
-    ),
-    TextField(
-      controller: subject,
-      enabled: !busy,
-      maxLength: 160,
-      decoration: const InputDecoration(labelText: 'Subject (optional)'),
-    ),
-    TextField(
-      controller: description,
-      enabled: !busy,
-      maxLength: 4800,
-      minLines: 2,
-      maxLines: 5,
-      decoration: const InputDecoration(labelText: 'Description (optional)'),
-    ),
-    DropdownButtonFormField<String>(
-      key: ValueKey(bookingId),
-      initialValue: bookingId,
-      isExpanded: true,
-      decoration: const InputDecoration(
-        labelText: 'Related booking (optional)',
-      ),
-      items: [
-        const DropdownMenuItem<String>(value: null, child: Text('None')),
-        for (final b in bookings)
-          DropdownMenuItem(
-            value: b.id,
-            child: Text(
-              '#${b.id} · ${b.trip.route}',
-              overflow: TextOverflow.ellipsis,
-            ),
+    StudentFormCard(
+      children: [
+        sectionTitle(context, 'Submit a complaint'),
+        DropdownButtonFormField<String>(
+          initialValue: category,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Complaint category'),
+          items: complaintCategories.keys
+              .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+              .toList(),
+          onChanged: busy ? null : (v) => setState(() => category = v!),
+        ),
+        TextField(
+          controller: subject,
+          enabled: !busy,
+          maxLength: 160,
+          decoration: const InputDecoration(labelText: 'Subject (optional)'),
+        ),
+        TextField(
+          controller: description,
+          enabled: !busy,
+          maxLength: 4800,
+          minLines: 2,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            labelText: 'Description (optional)',
           ),
+        ),
+        DropdownButtonFormField<String>(
+          key: ValueKey(bookingId),
+          initialValue: bookingId,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: 'Related booking (optional)',
+          ),
+          items: [
+            const DropdownMenuItem<String>(value: null, child: Text('None')),
+            for (final b in bookings)
+              DropdownMenuItem(
+                value: b.id,
+                child: Text(
+                  '#${b.id} · ${b.trip.route}',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+          onChanged: busy || loading
+              ? null
+              : (v) => setState(() => bookingId = v),
+        ),
+        FilledButton(
+          onPressed: busy || loading || uncertain ? null : submit,
+          child: const Text('Submit complaint'),
+        ),
       ],
-      onChanged: busy || loading ? null : (v) => setState(() => bookingId = v),
-    ),
-    FilledButton(
-      onPressed: busy || loading || uncertain ? null : submit,
-      child: const Text('Submit complaint'),
     ),
     sectionTitle(context, 'My Complaints'),
-    if (!loading && items.isEmpty) const Text('No complaints submitted.'),
+    if (!loading && items.isEmpty)
+      const StudentEmptyState(
+        icon: Icons.chat_bubble_outline_rounded,
+        title: 'No complaints submitted.',
+        caption: 'Your requests and responses will appear here.',
+      ),
     for (final item in items)
       Card(
         child: ListTile(
+          leading: const Icon(
+            Icons.chat_bubble_outline_rounded,
+            color: StudentColors.blue,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
           title: Text('#${item['id']} ${item['subject']}'),
           subtitle: Text(
             '${item['category']} · ${item['status']}\n${displayTime(item['created_at'])}',
@@ -187,12 +208,29 @@ class _ComplaintDetailsScreenState
   @override
   Widget build(BuildContext context) => page('Complaint Details', [
     if (item != null) ...[
-      sectionTitle(context, '#${item!['id']} ${item!['subject']}'),
-      Text('${item!['category']} · ${item!['status']}'),
-      Text('${item!['description']}'),
-      Text(displayTime(item!['created_at'])),
+      StudentFormCard(
+        children: [
+          StudentStatus('${item!['status']}'),
+          sectionTitle(context, '#${item!['id']} ${item!['subject']}'),
+          Text('${item!['category']} · ${item!['status']}'),
+          Text('${item!['description']}'),
+          Text(displayTime(item!['created_at'])),
+        ],
+      ),
       if (item!['response'] != null)
-        Text('Authority response: ${item!['response']}'),
+        StudentSurface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(
+                Icons.support_agent_rounded,
+                color: StudentColors.teal,
+              ),
+              const SizedBox(height: 10),
+              Text('Authority response: ${item!['response']}'),
+            ],
+          ),
+        ),
       if (item!['booking_id'] != null)
         OutlinedButton(
           onPressed: () => Navigator.push(

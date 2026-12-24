@@ -246,6 +246,7 @@ class BookingState extends ChangeNotifier {
         if (availability!.trip.requiresStops) 'dropoffStopId': dropoffStopId,
       });
       confirmed = result;
+      history = [result, ...history.where((b) => b.id != result!.id)];
       clearSelection();
       notifyListeners();
     } catch (e) {
@@ -255,9 +256,17 @@ class BookingState extends ChangeNotifier {
     }
     try {
       await _refreshAvailability();
-      history = await api.bookings();
     } catch (e) {
       error = '${error == null ? '' : '${error!}\n'}Refresh failed: $e';
+    }
+    try {
+      final latest = await api.bookings();
+      history = [
+        if (result != null && !latest.any((b) => b.id == result!.id)) result,
+        ...latest,
+      ];
+    } catch (e) {
+      error = '${error == null ? '' : '${error!}\n'}History refresh failed: $e';
     }
     busy = false;
     notifyListeners();

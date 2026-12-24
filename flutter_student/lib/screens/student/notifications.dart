@@ -1,6 +1,9 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../../widgets/student_design.dart';
+import '../../theme/student_theme.dart';
+
 import '../../models/booking.dart';
 import '../../services/student_features_api.dart';
 import '../../state/booking_state.dart';
@@ -81,14 +84,37 @@ class _NotificationsScreenState
 
   @override
   Widget build(BuildContext context) => page('Notifications', [
-    sectionTitle(context, 'Unread: $unread'),
-    FilledButton(
-      onPressed: busy || loading || uncertain || unread == 0
-          ? null
-          : () => mark(null),
-      child: const Text('Mark all as read'),
+    StudentFormCard(
+      children: [
+        Row(
+          children: [
+            const Icon(
+              Icons.mark_email_unread_outlined,
+              color: StudentColors.blue,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Unread: $unread',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+          ],
+        ),
+        FilledButton(
+          onPressed: busy || loading || uncertain || unread == 0
+              ? null
+              : () => mark(null),
+          child: const Text('Mark all as read'),
+        ),
+      ],
     ),
-    if (!loading && items.isEmpty) const Text('No notifications found.'),
+    if (!loading && items.isEmpty)
+      const StudentEmptyState(
+        icon: Icons.notifications_none_rounded,
+        title: 'No notifications found.',
+        caption: 'You are all caught up. New updates will appear here.',
+      ),
     for (final item in items)
       Card(
         child: Padding(
@@ -96,11 +122,15 @@ class _NotificationsScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              StudentStatus(item['read_at'] == null ? 'Unread' : 'Read'),
+              const SizedBox(height: 12),
               Text(
                 '${item['title']}',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
+              const SizedBox(height: 8),
               Text('${item['message']}'),
+              const SizedBox(height: 8),
               Text(
                 '${item['read_at'] == null ? 'Unread' : 'Read'} · ${displayTime(item['created_at'])}',
               ),

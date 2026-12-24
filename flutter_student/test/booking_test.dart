@@ -13,19 +13,20 @@ final trip = Trip({
   'departureTime': '14:00',
 });
 Booking receipt({String status = 'confirmed'}) => Booking({
-      'id': '42',
-      'trip_id': trip.id,
-      'trip_snapshot': trip.json,
-      'travel_date': '2026-11-04',
-      'standing': false,
-      'seat_number': 19,
-      'status': status,
-      'section': status == 'cancelled' ? 'Cancelled' : 'Upcoming',
-    });
+  'id': '42',
+  'trip_id': trip.id,
+  'trip_snapshot': trip.json,
+  'travel_date': '2026-11-04',
+  'standing': false,
+  'seat_number': 19,
+  'status': status,
+  'section': status == 'cancelled' ? 'Cancelled' : 'Upcoming',
+});
 
 class FakeApi implements StudentApi {
   bool open = true;
   bool cancelled = false;
+  bool historyFails = false, refreshFails = false;
   int posts = 0, reads = 0;
   Json? input;
   ApiFailure? failure;
@@ -35,6 +36,7 @@ class FakeApi implements StudentApi {
   @override
   Future<Availability> seats(String id, String date) async {
     reads++;
+    if (refreshFails && posts > 0) throw ApiFailure('network');
     return Availability({
       'trip': trip.json,
       'bookingOpen': open,
@@ -57,8 +59,13 @@ class FakeApi implements StudentApi {
   }
 
   @override
-  Future<List<Booking>> bookings() async =>
-      posts > 0 ? [receipt(status: cancelled ? 'cancelled' : 'confirmed')] : [];
+  Future<List<Booking>> bookings() async {
+    if (historyFails && posts > 0) throw ApiFailure('network');
+    return posts > 0
+        ? [receipt(status: cancelled ? 'cancelled' : 'confirmed')]
+        : [];
+  }
+
   @override
   Future<Booking> booking(String id) async =>
       receipt(status: cancelled ? 'cancelled' : 'confirmed');
@@ -79,13 +86,32 @@ Future<BookingState> ready(FakeApi api) async {
 Widget receiptApp(Booking booking, [ConfirmedTicketBuilder? ticket]) =>
     MaterialApp(
       home: Scaffold(
-          body: SingleChildScrollView(
-              child: BookingSummary(booking: booking, ticketBuilder: ticket))),
+        body: SingleChildScrollView(
+          child: BookingSummary(booking: booking, ticketBuilder: ticket),
+        ),
+      ),
     );
 void main() {
   test(
-      'seat and standing selections respect server eligibility and replace each other',
-      () async {
+    'confirmed receipt remains in history when post-booking refresh fails',
+    () async {
+      final api = FakeApi()
+        ..historyFails = true
+        ..refreshFails = true;
+      final state = await ready(api);
+      addTearDown(state.dispose);
+      state.selectSeat(19);
+      final result = await state.submit();
+      expect(result?.id, '42');
+      expect(state.confirmed?.id, '42');
+      expect(state.history.single.id, '42');
+      expect(state.busy, isFalse);
+      expect(api.posts, 1);
+      expect(await state.submit(), isNull);
+    },
+  );
+
+  test('seat and standing selections respect server eligibility and replace each other', () async {
     final state = await ready(FakeApi());
     state.selectSeat(1);
     expect(state.hasSelection, false);
@@ -120,9 +146,7 @@ void main() {
     expect(api.posts, 0);
     expect(state.error, contains('closed'));
   });
-  test(
-      'successful booking refreshes availability/history and prevents duplicate submit',
-      () async {
+  test('successful booking refreshes availability/history and prevents duplicate submit', () async {
     final api = FakeApi()..pending = Completer<Booking>();
     final state = await ready(api);
     state.selectSeat(19);
@@ -195,6 +219,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Book Bus').last);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue seat selection'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('19\nAvailable'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('19\nAvailable'));
     await tester.pump();
     expect(find.text('19\nSelected'), findsOneWidget);
@@ -222,13 +254,9 @@ void main() {
     (tester) async {
       Widget ticket(BuildContext context, Booking booking) =>
           Text('Existing server ticket #${booking.id}');
-      await tester.pumpWidget(
-        receiptApp(receipt(), ticket),
-      );
+      await tester.pumpWidget(receiptApp(receipt(), ticket));
       expect(find.text('Existing server ticket #42'), findsOneWidget);
-      await tester.pumpWidget(
-        receiptApp(receipt(status: 'cancelled'), ticket),
-      );
+      await tester.pumpWidget(receiptApp(receipt(status: 'cancelled'), ticket));
       expect(find.text('Existing server ticket #42'), findsNothing);
     },
   );
@@ -248,6 +276,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Server ticket #42'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Cancel booking'),
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel booking'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel booking').last);
@@ -257,9 +291,7 @@ void main() {
     },
   );
   testWidgets('absent server QR never generates a fake QR', (tester) async {
-    await tester.pumpWidget(
-      receiptApp(receipt()),
-    );
+    await tester.pumpWidget(receiptApp(receipt()));
     expect(find.textContaining('QR ticket unavailable'), findsOneWidget);
     expect(find.text('Fare: Unavailable from server'), findsOneWidget);
   });

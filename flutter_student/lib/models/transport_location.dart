@@ -105,3 +105,45 @@ class TransportLocations {
     );
   }
 }
+
+/// Uses schedule order and physical stop IDs; never invents missing positions.
+List<LocatedStop> locateSelectedJourney(
+  Trip trip,
+  String pickupId,
+  String dropoffId,
+  TransportLocations locations, {
+  Json? pattern,
+}) {
+  final pickup = trip.stops.where((s) => s['id'] == pickupId).firstOrNull;
+  final dropoff = trip.stops.where((s) => s['id'] == dropoffId).firstOrNull;
+  if (pickup == null ||
+      dropoff == null ||
+      (pickup['sequence'] as int) >= (dropoff['sequence'] as int))
+    return [];
+  final segment =
+      trip.stops
+          .where(
+            (s) =>
+                (s['sequence'] as int) >= (pickup['sequence'] as int) &&
+                (s['sequence'] as int) <= (dropoff['sequence'] as int),
+          )
+          .toList()
+        ..sort(
+          (a, b) => (a['sequence'] as int).compareTo(b['sequence'] as int),
+        );
+  final metadata = (pattern?['stops'] as List? ?? []).cast<Json>();
+  return segment.map((stop) {
+    final physicalId = stop['stopId']?.toString();
+    final details = physicalId == null
+        ? null
+        : metadata
+              .where((s) => s['stop_id']?.toString() == physicalId)
+              .firstOrNull;
+    return locations.locate({
+      ...stop,
+      ...?details,
+      'label': stop['name'],
+      'stop_id': stop['stopId'] ?? stop['id'],
+    });
+  }).toList();
+}

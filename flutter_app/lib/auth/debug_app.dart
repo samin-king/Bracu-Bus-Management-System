@@ -281,10 +281,14 @@ class _SignedInHomeState extends State<SignedInHome>
     final user = widget.session.user!;
     final role = user['role'];
     return Scaffold(
-      appBar: AppBar(
-        title: Text(user['name']?.toString() ?? 'BRACU Transport'),
-        actions: [TextButton(onPressed: logout, child: const Text('Logout'))],
-      ),
+      appBar: role == 'student'
+          ? null
+          : AppBar(
+              title: Text(user['name']?.toString() ?? 'BRACU Transport'),
+              actions: [
+                TextButton(onPressed: logout, child: const Text('Logout')),
+              ],
+            ),
       body: Column(
         children: [
           if (error != null)
@@ -301,6 +305,8 @@ class _SignedInHomeState extends State<SignedInHome>
             child: role == 'student'
                 ? StudentBookingScreen(
                     state: booking,
+                    displayName: user['name']?.toString(),
+                    onLogout: logout,
                     featuresApi: StudentFeaturesApi(studentApi),
                   )
                 : TransportApp(

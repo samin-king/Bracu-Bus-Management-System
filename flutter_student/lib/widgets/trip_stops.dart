@@ -36,6 +36,13 @@ class TripStopsSelection extends StatelessWidget {
       child: InputDecorator(
         decoration: InputDecoration(
           labelText: label,
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w700),
+          prefixIcon: Icon(
+            label.startsWith('Pickup')
+                ? Icons.trip_origin
+                : Icons.flag_outlined,
+          ),
           border: const OutlineInputBorder(),
         ),
         child: DropdownButtonHideUnderline(
