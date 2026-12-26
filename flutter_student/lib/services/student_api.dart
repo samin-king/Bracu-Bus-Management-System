@@ -18,6 +18,12 @@ class ApiFailure implements Exception {
         'standing_male_only':
             'Standing requires a verified male student profile.',
         'standing_full': 'Standing tickets are sold out.',
+        'to_campus_daily_limit':
+            'You already have a confirmed To campus ticket for this date.',
+        'from_campus_daily_limit':
+            'You already have a confirmed From campus ticket for this date.',
+        'trip_direction_unavailable': 'This trip has no verified travel direction. Contact transport support.',
+        'existing_booking_direction_unavailable': 'An existing ticket has no verified direction. Contact transport support before booking again.',
         'daily_booking_limit':
             'You already have four confirmed trips on this date.',
         'cancellation_closed':

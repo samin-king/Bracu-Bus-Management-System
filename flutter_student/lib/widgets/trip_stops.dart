@@ -77,7 +77,7 @@ class TripStopsSelection extends StatelessWidget {
         ),
         if (trip.dropoffSupported)
           selector(
-            'Drop-off stoppage',
+            'Destination / drop-off stoppage',
             state.dropoffStopId,
             drops,
             state.chooseDropoff,
@@ -85,6 +85,10 @@ class TripStopsSelection extends StatelessWidget {
         else
           const Text(
             'Official outbound drop-off stops are unspecified. No drop-off selection is supported.',
+          ),
+        if (trip.json['returnDestinationsFromRoute'] == true)
+          const Text(
+            'Choose any listed destination on this route. Return arrival times are not provided by the schedule.',
           ),
         if (pickup != null)
           Text('Scheduled pickup: ${pickup['pickupTime']} (Asia/Dhaka)'),

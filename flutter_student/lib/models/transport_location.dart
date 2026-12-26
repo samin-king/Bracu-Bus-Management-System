@@ -121,13 +121,15 @@ List<LocatedStop> locateSelectedJourney(
       (pickup['sequence'] as int) >= (dropoff['sequence'] as int))
     return [];
   final segment =
-      trip.stops
-          .where(
-            (s) =>
-                (s['sequence'] as int) >= (pickup['sequence'] as int) &&
-                (s['sequence'] as int) <= (dropoff['sequence'] as int),
-          )
-          .toList()
+      trip.json['returnDestinationsFromRoute'] == true
+            ? [pickup, dropoff]
+            : trip.stops
+                  .where(
+                    (s) =>
+                        (s['sequence'] as int) >= (pickup['sequence'] as int) &&
+                        (s['sequence'] as int) <= (dropoff['sequence'] as int),
+                  )
+                  .toList()
         ..sort(
           (a, b) => (a['sequence'] as int).compareTo(b['sequence'] as int),
         );

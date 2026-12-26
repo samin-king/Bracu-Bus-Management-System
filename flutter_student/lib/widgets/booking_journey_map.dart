@@ -275,9 +275,11 @@ class _BookingJourneyMapState extends State<BookingJourneyMap> {
           ),
         if (warning != null) Text(warning!),
         if (error != null) StudentNotice(error!, error: true),
-        const Text(
-          'Suggested road path via mapped schedule stops; it may differ from the university bus path. This is not live GPS tracking.',
-          style: TextStyle(fontSize: 11),
+        Text(
+          widget.trip.json['returnDestinationsFromRoute'] == true
+              ? 'Suggested road path from campus to your selected destination. Return stop order and arrival times are not provided by the schedule. This is not live GPS tracking.'
+              : 'Suggested road path via mapped schedule stops; it may differ from the university bus path. This is not live GPS tracking.',
+          style: const TextStyle(fontSize: 11),
         ),
       ],
     );

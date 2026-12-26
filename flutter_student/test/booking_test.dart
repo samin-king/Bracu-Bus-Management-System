@@ -16,7 +16,7 @@ Booking receipt({String status = 'confirmed'}) => Booking({
   'id': '42',
   'trip_id': trip.id,
   'trip_snapshot': trip.json,
-  'travel_date': '2026-11-04',
+  'travel_date': dhakaDate(),
   'standing': false,
   'seat_number': 19,
   'status': status,
@@ -26,13 +26,17 @@ Booking receipt({String status = 'confirmed'}) => Booking({
 class FakeApi implements StudentApi {
   bool open = true;
   bool cancelled = false;
-  bool historyFails = false, refreshFails = false;
+  bool historyFails = false, refreshFails = false, tripsFail = false;
   int posts = 0, reads = 0;
   Json? input;
   ApiFailure? failure;
   Completer<Booking>? pending;
   @override
-  Future<List<Trip>> trips(String date) async => [trip];
+  Future<List<Trip>> trips(String date) async {
+    if (tripsFail) throw ApiFailure('network');
+    return [trip];
+  }
+
   @override
   Future<Availability> seats(String id, String date) async {
     reads++;
@@ -91,7 +95,104 @@ Widget receiptApp(Booking booking, [ConfirmedTicketBuilder? ticket]) =>
         ),
       ),
     );
+
+class QuotaApi extends FakeApi {
+  @override
+  Future<Availability> seats(String id, String date) async {
+    final result = await super.seats(id, date);
+    return Availability({
+      ...result.json,
+      'directionBookingAllowed': false,
+      'directionBookingError': 'to_campus_daily_limit',
+      'standingAvailable': 0,
+      'seats': [
+        for (final seat in result.seats)
+          {
+            ...seat,
+            'state': seat['number'] == 19 ? 'Booked' : seat['state'],
+            'selectable': false,
+          },
+      ],
+    });
+  }
+}
+
 void main() {
+  test('a fresh seat map preserves an actual confirmed booking while a stale availability response says available', () async {
+    final api = FakeApi();
+    final state = await ready(api);
+    addTearDown(state.dispose);
+    state.selectSeat(19);
+    await state.submit();
+    final restored = BookingState(api);
+    addTearDown(restored.dispose);
+    await restored.load();
+    await restored.selectTrip(trip);
+    expect(
+      restored.availability!.seats.firstWhere(
+        (s) => s['number'] == 19,
+      )['state'],
+      'Booked',
+    );
+    expect(restored.availability!.selectable(19), false);
+    await restored.cancel('42');
+    expect(
+      restored.availability!.seats.firstWhere(
+        (s) => s['number'] == 19,
+      )['state'],
+      'Available',
+    );
+  });
+  testWidgets(
+    'daily direction limit keeps booked seats visible and disables another confirmation',
+    (tester) async {
+      final api = QuotaApi();
+      final state = await ready(api);
+      addTearDown(state.dispose);
+      state.selectSeat(19);
+      state.selectStanding();
+      expect(state.hasSelection, false);
+      await tester.pumpWidget(
+        MaterialApp(home: SeatSelectionScreen(state: state)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('19\nBooked'), findsOneWidget);
+      expect(
+        find.text(
+          'You already have a confirmed To campus ticket for this date.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Confirm Booking'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(api.posts, 0);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  test(
+    'fresh state restores server history even when trip listing fails',
+    () async {
+      final api = FakeApi()
+        ..posts = 1
+        ..tripsFail = true;
+      final restored = BookingState(api);
+      addTearDown(restored.dispose);
+      await restored.load();
+      expect(restored.history.single.id, '42');
+      expect(restored.history.single.status, 'confirmed');
+      expect(restored.error, isNotNull);
+      expect(restored.loading, isFalse);
+    },
+  );
+
   test(
     'confirmed receipt remains in history when post-booking refresh fails',
     () async {
@@ -105,6 +206,11 @@ void main() {
       expect(result?.id, '42');
       expect(state.confirmed?.id, '42');
       expect(state.history.single.id, '42');
+      expect(
+        state.availability!.seats.firstWhere((s) => s['number'] == 19)['state'],
+        'Booked',
+      );
+      expect(state.availability!.selectable(19), false);
       expect(state.busy, isFalse);
       expect(api.posts, 1);
       expect(await state.submit(), isNull);
@@ -126,12 +232,13 @@ void main() {
     expect(state.standing, false);
   });
   test(
-    'closed window permits selection/review but prevents submission',
+    'closed window blocks seat and standing selection and submission',
     () async {
       final api = FakeApi()..open = false;
       final state = await ready(api);
       state.selectSeat(19);
-      expect(state.hasSelection, true);
+      state.selectStanding();
+      expect(state.hasSelection, false);
       expect(state.canSubmit, false);
       expect(await state.submit(), null);
       expect(api.posts, 0);
@@ -158,6 +265,11 @@ void main() {
     expect(api.posts, 1);
     expect(state.confirmed!.id, '42');
     expect(state.history.single.id, '42');
+    expect(
+      state.availability!.seats.firstWhere((s) => s['number'] == 19)['state'],
+      'Booked',
+    );
+    expect(state.availability!.selectable(19), false);
     expect(api.reads, 3);
     expect(await state.submit(), null);
   });
@@ -234,8 +346,10 @@ void main() {
     await tester.tap(find.text('Standing · 2 available'));
     await tester.pump();
     expect(state.standing, true);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
   });
-  testWidgets('review retains selection and disables closed-window confirm', (
+  testWidgets('closed-window review hides payment and selected seat details', (
     tester,
   ) async {
     final state = await ready(FakeApi()..open = false);
@@ -243,11 +357,14 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: BookingReviewScreen(state: state)),
     );
-    expect(find.textContaining('Seat 19'), findsOneWidget);
-    final button = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, 'Confirm & Book'),
-    );
-    expect(button.onPressed, null);
+    await tester.pumpAndSettle();
+    expect(find.text('Booking closed'), findsOneWidget);
+    expect(find.textContaining('Seat 19'), findsNothing);
+    expect(find.text('Demo payment'), findsNothing);
+    expect(find.text('Pay ৳120 & Book'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    state.dispose();
   });
   testWidgets(
     'only confirmed bookings render an injected real ticket; cancellation removes it',

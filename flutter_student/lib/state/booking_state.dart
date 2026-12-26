@@ -21,6 +21,14 @@ class BookingState extends ChangeNotifier {
                 t.direction == selectedRoute!.direction),
       )
       .toList();
+  bool get directionBookingAllowed =>
+      availability?.json['directionBookingAllowed'] != false;
+  String? get directionBookingMessage => directionBookingAllowed
+      ? null
+      : ApiFailure(
+          availability?.json['directionBookingError']?.toString() ??
+              'daily_direction_limit',
+        ).toString();
   bool get validStops {
     final trip = availability?.trip;
     if (trip == null || !trip.requiresStops) return true;
@@ -67,6 +75,8 @@ class BookingState extends ChangeNotifier {
 
   void choosePickup(String? value) {
     if (busy ||
+        availability?.open != true ||
+        !directionBookingAllowed ||
         availability?.trip.stops.any(
               (s) => s['id'] == value && s['pickupAllowed'] == true,
             ) !=
@@ -78,7 +88,7 @@ class BookingState extends ChangeNotifier {
   }
 
   void chooseDropoff(String? value) {
-    if (busy) return;
+    if (busy || availability?.open != true || !directionBookingAllowed) return;
     final pickup = availability?.trip.stops
         .where((s) => s['id'] == pickupStopId)
         .firstOrNull;
@@ -123,6 +133,7 @@ class BookingState extends ChangeNotifier {
       hasSelection &&
       validStops &&
       availability?.open == true &&
+      directionBookingAllowed &&
       !busy &&
       !uncertain &&
       confirmed == null;
@@ -135,22 +146,35 @@ class BookingState extends ChangeNotifier {
     notifyListeners();
     try {
       final selectedTrip = availability?.trip.id;
-      final results = await Future.wait<Object>([
-        api.trips(date),
-        api.bookings(),
-        if (selectedTrip != null) api.seats(selectedTrip, date),
+      final errors = <String>[];
+      Future<T?> read<T>(Future<T> request) async {
+        try {
+          return await request;
+        } catch (e) {
+          errors.add(e.toString());
+          return null;
+        }
+      }
+
+      final results = await Future.wait<Object?>([
+        read(api.trips(date)),
+        read(api.bookings()),
+        if (selectedTrip != null) read(api.seats(selectedTrip, date)),
       ]);
       if (generation != _generation) return;
-      trips = results[0] as List<Trip>;
-      history = results[1] as List<Booking>;
-      if (results.length > 2) {
+      if (results[0] != null) trips = results[0] as List<Trip>;
+      if (results[1] != null) history = results[1] as List<Booking>;
+      error = errors.isEmpty ? null : errors.join('\n');
+      if (results.length > 2 && results[2] != null) {
         availability = results[2] as Availability;
         if (standing
             ? availability!.standing <= 0
             : seat != null && !availability!.selectable(seat!))
           clearSelection();
       }
-      if (confirmed != null) {
+      if (availability != null)
+        availability = _withConfirmedSeats(availability!);
+      if (confirmed != null && results[1] != null) {
         confirmed = history.where((b) => b.id == confirmed!.id).firstOrNull;
       }
     } catch (e) {
@@ -192,7 +216,7 @@ class BookingState extends ChangeNotifier {
     notifyListeners();
     try {
       final result = await api.seats(trip.id, date);
-      if (generation == _generation) availability = result;
+      if (generation == _generation) availability = _withConfirmedSeats(result);
     } catch (e) {
       if (generation == _generation) error = e.toString();
     } finally {
@@ -204,22 +228,56 @@ class BookingState extends ChangeNotifier {
   }
 
   void selectSeat(int number) {
-    if (busy || availability?.selectable(number) != true) return;
+    if (busy ||
+        availability?.open != true ||
+        !directionBookingAllowed ||
+        availability?.selectable(number) != true)
+      return;
     seat = number;
     standing = false;
     notifyListeners();
   }
 
   void selectStanding() {
-    if (busy || (availability?.standing ?? 0) <= 0) return;
+    if (busy ||
+        availability?.open != true ||
+        !directionBookingAllowed ||
+        (availability?.standing ?? 0) <= 0)
+      return;
     seat = null;
     standing = true;
     notifyListeners();
   }
 
+  Availability _withConfirmedSeats(Availability data) {
+    final booked = <int>{};
+    for (final booking in history) {
+      if (booking.status != 'confirmed' ||
+          booking.json['standing'] == true ||
+          booking.json['trip_id']?.toString() != data.trip.id ||
+          booking.date != date)
+        continue;
+      final number = int.tryParse(booking.json['seat_number'].toString());
+      if (number != null) booked.add(number);
+    }
+    if (booked.isEmpty) return data;
+    return Availability({
+      ...data.json,
+      'seats': [
+        for (final seat in data.seats)
+          booked.contains(seat['number'])
+              ? {...seat, 'state': 'Booked', 'selectable': false}
+              : seat,
+      ],
+    });
+  }
+
   Future<void> _refreshAvailability() async {
     final current = availability;
-    if (current != null) availability = await api.seats(current.trip.id, date);
+    if (current != null)
+      availability = _withConfirmedSeats(
+        await api.seats(current.trip.id, date),
+      );
   }
 
   Future<Booking?> submit() async {
@@ -247,6 +305,8 @@ class BookingState extends ChangeNotifier {
       });
       confirmed = result;
       history = [result, ...history.where((b) => b.id != result!.id)];
+      if (availability != null)
+        availability = _withConfirmedSeats(availability!);
       clearSelection();
       notifyListeners();
     } catch (e) {

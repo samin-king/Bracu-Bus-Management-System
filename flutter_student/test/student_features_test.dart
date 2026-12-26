@@ -61,6 +61,8 @@ class MapTransport extends FakeTransport {
       {'stop_id': '1', 'label': 'House Building (Labaid Diagnostic)'},
       {'stop_id': '2', 'label': 'BRAC University (Merul Badda)'},
       {'stop_id': '3', 'label': 'Unmapped test stop'},
+      {'stop_id': '4', 'label': 'Abdullahpur'},
+      {'stop_id': '5', 'label': 'Agargaon'},
     ],
   };
 }
@@ -240,6 +242,9 @@ Future<void> show(WidgetTester tester, Widget screen) async {
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(MaterialApp(home: screen));
   await tester.pumpAndSettle();
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox());
+  });
 }
 
 void main() {
@@ -652,13 +657,26 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(FlutterMap), findsOneWidget);
       expect(find.textContaining('GPS not connected'), findsOneWidget);
+      await edgeScroll(tester, find.byType(FlutterMap), 250);
+      expect(find.byType(FlutterMap), findsOneWidget);
       expect(find.textContaining('OpenStreetMap contributors'), findsOneWidget);
       await edgeScroll(
         tester,
+        find.byKey(const Key('map-stoppage-list')),
+        -250,
+      );
+      await tester.scrollUntilVisible(
         find.text('House Building (Labaid Diagnostic)'),
-        250,
+        100,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('map-stoppage-list')),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.text('House Building (Labaid Diagnostic)'),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('House Building (Labaid Diagnostic)'));
@@ -666,13 +684,76 @@ void main() {
       await edgeScroll(
         tester,
         find.textContaining('Approximate straight-line'),
-        -200,
+        200,
       );
       expect(find.textContaining('Approximate straight-line'), findsOneWidget);
       await edgeScroll(
         tester,
         find.widgetWithText(TextField, 'Find a stoppage'),
         -250,
+      );
+      final suggestions = find.byKey(const Key('stoppage-suggestions'));
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Find a stoppage'),
+        ' A ',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: suggestions, matching: find.text('Abdullahpur')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: suggestions, matching: find.text('Agargaon')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: suggestions,
+          matching: find.text('House Building (Labaid Diagnostic)'),
+        ),
+        findsNothing,
+      );
+
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Find a stoppage'),
+        'h',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: suggestions,
+          matching: find.text('House Building (Labaid Diagnostic)'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: suggestions,
+          matching: find.text('BRAC University (Merul Badda)'),
+        ),
+        findsNothing,
+      );
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Find a stoppage'),
+        'HO',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: suggestions,
+          matching: find.text('House Building (Labaid Diagnostic)'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(suggestions, findsNothing);
+      expect(
+        tester
+            .widget<TextField>(
+              find.widgetWithText(TextField, 'Find a stoppage'),
+            )
+            .controller!
+            .text,
+        'House Building (Labaid Diagnostic)',
       );
       await tester.enterText(
         find.widgetWithText(TextField, 'Find a stoppage'),

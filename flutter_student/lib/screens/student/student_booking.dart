@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 
 import '../../models/booking.dart';
 import '../../widgets/student_design.dart';
+import '../../widgets/booking_closed_notice.dart';
 import '../../theme/student_theme.dart';
 import '../../state/booking_state.dart';
 import '../../widgets/booking_summary.dart';
 import '../../models/transport.dart';
 import 'bus_routes.dart';
 import 'seat_selection.dart';
+import 'booking_times.dart';
 import '../admin/transport_admin.dart';
 import '../../services/student_features_api.dart';
 import '../../state/saved_route_state.dart';
@@ -335,6 +337,25 @@ class _StudentBookingScreenState extends State<StudentBookingScreen>
           ),
         ),
       ],
+      const StudentSection('Booking schedule'),
+      Card(
+        child: ListTile(
+          leading: const Icon(
+            Icons.schedule_rounded,
+            color: StudentColors.blue,
+          ),
+          title: const Text('Booking Times'),
+          subtitle: const Text('See when each bus booking opens and closes'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => openFeature(
+            BookingTimesScreen(
+              api: state.api,
+              initialDate: state.date,
+              transportApi: state.transportApi,
+            ),
+          ),
+        ),
+      ),
       if (widget.featuresApi != null) ...[
         const StudentSection(
           'Your transport hub',
@@ -706,81 +727,122 @@ class BookingReviewScreen extends StatelessWidget {
   final BookingState state;
   final ConfirmedTicketBuilder? ticketBuilder;
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: state,
-    builder: (context, _) {
-      final data = state.availability!;
-      if (state.confirmed != null) {
+  Widget build(BuildContext context) => BookingAvailabilityWatch(
+    state: state,
+    child: ListenableBuilder(
+      listenable: state,
+      builder: (context, _) {
+        final data = state.availability;
+        if (state.confirmed != null) {
+          return PopScope(
+            canPop: !state.busy,
+            child: Scaffold(
+              appBar: AppBar(title: const Text('Booking completed')),
+              body: ListView(
+                padding: const EdgeInsets.all(24),
+                children: [
+                  const StudentNotice(
+                    'Booking completed',
+                    icon: Icons.check_circle_rounded,
+                  ),
+                  BookingSummary(
+                    booking: state.confirmed!,
+                    ticketBuilder: ticketBuilder,
+                  ),
+                  if (state.busy)
+                    const Text('Refreshing availability and history…'),
+                ],
+              ),
+            ),
+          );
+        }
+        if (data == null || !data.open || state.loading) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Review booking')),
+            body: SingleChildScrollView(
+              child: BookingClosedNotice(state: state),
+            ),
+          );
+        }
         return PopScope(
           canPop: !state.busy,
           child: Scaffold(
-            appBar: AppBar(title: const Text('Booking completed')),
+            appBar: AppBar(title: const Text('Review booking')),
+            bottomNavigationBar: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: FilledButton(
+                  onPressed: state.canSubmit
+                      ? () async {
+                          final booking = await state.submit();
+                          if (booking != null && context.mounted)
+                            Navigator.of(context).pop(booking);
+                        }
+                      : null,
+                  child: Text(
+                    state.busy ? 'Confirming booking…' : 'Pay ৳120 & Book',
+                  ),
+                ),
+              ),
+            ),
             body: ListView(
               padding: const EdgeInsets.all(24),
               children: [
+                if (state.directionBookingMessage != null)
+                  StudentNotice(state.directionBookingMessage!, error: true),
+                const JourneySteps(current: 2),
                 const StudentNotice(
-                  'Booking completed',
-                  icon: Icons.check_circle_rounded,
+                  'Review your journey before confirming your booking.',
+                  icon: Icons.fact_check_outlined,
                 ),
-                BookingSummary(
-                  booking: state.confirmed!,
-                  ticketBuilder: ticketBuilder,
+                const SizedBox(height: 16),
+                Text(
+                  data.trip.route,
+                  style: Theme.of(context).textTheme.headlineMedium,
                 ),
-                if (state.busy)
-                  const Text('Refreshing availability and history…'),
+                Text(
+                  'Trip: ${data.trip.id}\nBus: ${data.trip.bus}\nDeparture: ${state.date} ${data.trip.time} (Asia/Dhaka)\n${state.standing ? 'Standing' : 'Seat ${state.seat}'}',
+                ),
+                if (data.trip.requiresStops)
+                  Text(
+                    'Pickup: ${data.trip.stops.where((s) => s['id'] == state.pickupStopId).firstOrNull?['name']}\nDrop-off: ${data.trip.stops.where((s) => s['id'] == state.dropoffStopId).firstOrNull?['name'] ?? 'Not specified by source'}',
+                  ),
+                StudentFormCard(
+                  children: [
+                    Text(
+                      'Demo payment',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    Text(
+                      '৳120',
+                      style: Theme.of(context).textTheme.headlineMedium
+                          ?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: StudentColors.blue,
+                          ),
+                    ),
+                    const Text(
+                      'Demo only · No money will be charged. Booking is confirmed only after server approval.',
+                    ),
+                  ],
+                ),
+                const StudentNotice(
+                  'Selection does not reserve capacity. Availability is confirmed by the server.',
+                ),
+                if (!data.open)
+                  const StudentNotice(
+                    'Booking is closed for this trip. Choose a trip/date within its booking window. Demo payment cannot open the booking window.',
+                    error: true,
+                  ),
+                if (state.error != null)
+                  Semantics(liveRegion: true, child: Text(state.error!)),
               ],
             ),
           ),
         );
-      }
-      return PopScope(
-        canPop: !state.busy,
-        child: Scaffold(
-          appBar: AppBar(title: const Text('Review booking')),
-          body: ListView(
-            padding: const EdgeInsets.all(24),
-            children: [
-              const JourneySteps(current: 2),
-              const StudentNotice(
-                'Review your journey before confirming your booking.',
-                icon: Icons.fact_check_outlined,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                data.trip.route,
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-              Text(
-                'Trip: ${data.trip.id}\nBus: ${data.trip.bus}\nDeparture: ${state.date} ${data.trip.time} (Asia/Dhaka)\n${state.standing ? 'Standing' : 'Seat ${state.seat}'}',
-              ),
-              if (data.trip.requiresStops)
-                Text(
-                  'Pickup: ${data.trip.stops.where((s) => s['id'] == state.pickupStopId).firstOrNull?['name']}\nDrop-off: ${data.trip.stops.where((s) => s['id'] == state.dropoffStopId).firstOrNull?['name'] ?? 'Not specified by source'}',
-                ),
-              const Text(
-                'Fare: unavailable from current server response. No fare is submitted by this app.',
-              ),
-              const StudentNotice(
-                'Selection does not reserve capacity. Availability is confirmed by the server.',
-              ),
-              if (!data.open) const Text('Booking is closed for this trip.'),
-              if (state.error != null)
-                Semantics(liveRegion: true, child: Text(state.error!)),
-              FilledButton(
-                onPressed: state.canSubmit
-                    ? () async {
-                        final booking = await state.submit();
-                        if (booking != null && context.mounted)
-                          Navigator.of(context).pop(booking);
-                      }
-                    : null,
-                child: Text(state.busy ? 'Booking…' : 'Confirm & Book'),
-              ),
-            ],
-          ),
-        ),
-      );
-    },
+      },
+    ),
   );
 }
 

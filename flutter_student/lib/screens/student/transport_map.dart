@@ -32,6 +32,7 @@ class _TransportMapScreenState extends StudentFeatureState<TransportMapScreen> {
   List<RoutePattern> routes = [];
   List<LocatedStop> stops = [];
   String variant = 'all', query = '';
+  bool showSuggestions = false;
   LocatedStop? chosen;
   RoadRoute? road;
   String? roadError;
@@ -128,12 +129,17 @@ class _TransportMapScreenState extends StudentFeatureState<TransportMapScreen> {
       roadError = null;
       findingRoad = false;
     });
-    if (mapReady && stop.point != null && catalog != null) {
+    focusSelected();
+  }
+
+  void focusSelected() {
+    final stop = chosen;
+    if (mapReady && stop?.point != null && catalog != null) {
       map.fitCamera(
         CameraFit.bounds(
           bounds: LatLngBounds.fromPoints([
             point(catalog!.campus),
-            point(stop.point!),
+            point(stop!.point!),
           ]),
           padding: const EdgeInsets.all(64),
           maxZoom: 15,
@@ -209,7 +215,11 @@ class _TransportMapScreenState extends StudentFeatureState<TransportMapScreen> {
           maxZoom: 19,
           onMapReady: () {
             mapReady = true;
-            fit();
+            if (chosen == null) {
+              fit();
+            } else {
+              focusSelected();
+            }
             if (mounted) setState(() {});
           },
         ),
@@ -555,8 +565,7 @@ class _TransportMapScreenState extends StudentFeatureState<TransportMapScreen> {
     final visible = filtered
         .where(
           (s) =>
-              normalizeLocation('${s.label} ${s.routeNames.join(' ')}')
-                  .contains(normalizeLocation(query)),
+              normalizeLocation(s.label).startsWith(normalizeLocation(query)),
         )
         .toList();
     return page('Live Tracking / Campus Map', [
@@ -627,33 +636,52 @@ class _TransportMapScreenState extends StudentFeatureState<TransportMapScreen> {
                     }),
                   ),
           ),
-          onChanged: (v) => setState(() => query = v),
+          onTap: () => setState(() => showSuggestions = true),
+          onChanged: (v) => setState(() {
+            query = v;
+            showSuggestions = true;
+          }),
         ),
-        mapCanvas(c),
-        Wrap(
-          spacing: 18,
-          runSpacing: 8,
-          children: [
-            mapLegend('Campus', StudentColors.navy),
-            mapLegend('Stoppage', StudentColors.teal),
-            mapLegend('Selected', StudentColors.blue),
-          ],
-        ),
-        if (tileError)
-          StudentNotice(
-            'Some map tiles could not load. Coordinates and distances remain available.',
-            error: true,
-          ),
-        if (tileError)
-          TextButton.icon(
-            onPressed: () => setState(() {
-              tileError = false;
-              tileVersion++;
-            }),
-            icon: const Icon(Icons.refresh),
-            label: const Text('Reload map tiles'),
-          ),
-        distanceCard(c),
+        if (showSuggestions && normalizeLocation(query).isNotEmpty)
+          Material(
+            key: const Key('stoppage-suggestions'),
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: visible.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text('No matching stoppages.'),
+                  )
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 200),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      primary: false,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      itemCount: visible.length,
+                      itemBuilder: (context, index) {
+                        final stop = visible[index];
+                        return ListTile(
+                          leading: const Icon(Icons.location_on_outlined),
+                          title: Text(stop.label),
+                          onTap: () {
+                            FocusScope.of(context).unfocus();
+                            setState(() {
+                              query = stop.label;
+                              search.text = stop.label;
+                              showSuggestions = false;
+                            });
+                            select(stop);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+          )
+        else
+          const SizedBox.shrink(),
         StudentFormCard(
           children: [
             Text(
@@ -701,64 +729,106 @@ class _TransportMapScreenState extends StudentFeatureState<TransportMapScreen> {
           ],
         ),
         sectionTitle(context, 'Stoppages (${visible.length})'),
-        if (!loading && visible.isEmpty)
+        if (!loading &&
+            visible.isEmpty &&
+            !(showSuggestions && normalizeLocation(query).isNotEmpty))
           const StudentEmptyState(
             icon: Icons.search_off_outlined,
             title: 'No matching stoppages.',
             caption: 'Try another place name or university route.',
-          ),
-        for (final stop in visible)
-          Card(
-            child: ListTile(
-              selected: chosen?.key == stop.key,
-              selectedTileColor: const Color(0xffeaf0ff),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-              ),
-              leading: Container(
-                padding: const EdgeInsets.all(9),
-                decoration: BoxDecoration(
-                  color: chosen?.key == stop.key
-                      ? StudentColors.blue
-                      : const Color(0xffeaf5f3),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  stop.point == null
-                      ? Icons.location_off_outlined
-                      : Icons.location_on_outlined,
-                  size: 21,
-                  color: chosen?.key == stop.key
-                      ? Colors.white
-                      : StudentColors.teal,
-                ),
-              ),
-              title: Text(stop.label),
-              subtitle: Text(
-                '${stop.routeCodes.join(' · ')}\n${stop.accuracy == 'area'
-                    ? 'Area reference · approximate'
-                    : stop.point == null
-                    ? 'Coordinate pending'
-                    : 'Mapped location'}',
-              ),
-              trailing: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 78),
-                child: Text(
-                  formatDistance(
-                    stop.point == null
-                        ? null
-                        : distanceKm(c.campus, stop.point!),
+          )
+        else
+          const SizedBox.shrink(),
+        if (visible.isNotEmpty)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: ListView(
+              key: const Key('map-stoppage-list'),
+              shrinkWrap: true,
+              primary: false,
+              children: [
+                for (final stop in visible)
+                  Card(
+                    child: ListTile(
+                      selected: chosen?.key == stop.key,
+                      selectedTileColor: const Color(0xffeaf0ff),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      leading: Container(
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: chosen?.key == stop.key
+                              ? StudentColors.blue
+                              : const Color(0xffeaf5f3),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          stop.point == null
+                              ? Icons.location_off_outlined
+                              : Icons.location_on_outlined,
+                          size: 21,
+                          color: chosen?.key == stop.key
+                              ? Colors.white
+                              : StudentColors.teal,
+                        ),
+                      ),
+                      title: Text(stop.label),
+                      subtitle: Text(
+                        '${stop.routeCodes.join(' · ')}\n${stop.accuracy == 'area'
+                            ? 'Area reference · approximate'
+                            : stop.point == null
+                            ? 'Coordinate pending'
+                            : 'Mapped location'}',
+                      ),
+                      trailing: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 78),
+                        child: Text(
+                          formatDistance(
+                            stop.point == null
+                                ? null
+                                : distanceKm(c.campus, stop.point!),
+                          ),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: StudentColors.blue,
+                          ),
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                      onTap: () => select(stop),
+                    ),
                   ),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w800,
-                    color: StudentColors.blue,
-                  ),
-                  textAlign: TextAlign.end,
-                ),
-              ),
-              onTap: () => select(stop),
+              ],
             ),
+          )
+        else
+          const SizedBox.shrink(),
+        _PersistentMap(child: mapCanvas(c)),
+        Wrap(
+          spacing: 18,
+          runSpacing: 8,
+          children: [
+            mapLegend('Campus', StudentColors.navy),
+            mapLegend('Stoppage', StudentColors.teal),
+            mapLegend('Selected', StudentColors.blue),
+          ],
+        ),
+        if (tileError)
+          StudentNotice(
+            'Some map tiles could not load. Coordinates and distances remain available.',
+            error: true,
           ),
+        if (tileError)
+          TextButton.icon(
+            onPressed: () => setState(() {
+              tileError = false;
+              tileVersion++;
+            }),
+            icon: const Icon(Icons.refresh),
+            label: const Text('Reload map tiles'),
+          ),
+        distanceCard(c),
         StudentSurface(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -775,5 +845,23 @@ class _TransportMapScreenState extends StudentFeatureState<TransportMapScreen> {
         ),
       ],
     ], reload: reload);
+  }
+}
+
+class _PersistentMap extends StatefulWidget {
+  const _PersistentMap({required this.child});
+  final Widget child;
+  @override
+  State<_PersistentMap> createState() => _PersistentMapState();
+}
+
+class _PersistentMapState extends State<_PersistentMap>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

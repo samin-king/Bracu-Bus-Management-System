@@ -16,12 +16,53 @@ export function createTransportCatalog(pool) {
     if (!rows.length) return [];
     const stops=(await db.query(`SELECT ps.*,st.pickup_time,st.arrival_time,st.schedule_id FROM transport_stop_times st
       JOIN transport_pattern_stops ps ON ps.id=st.pattern_stop_id WHERE st.schedule_id=ANY($1::bigint[]) ORDER BY ps.sequence`,[rows.map(r=>r.id)])).rows;
-    return rows.map(row=>({id:`schedule:${row.id}`,scheduleId:String(row.id),patternId:String(row.pattern_id),routeId:String(row.route_id),variantId:String(row.variant_id),variantCode:row.variant_code,
-      label:row.label,route:row.variant_name,bus:row.bus_name,busId:String(row.bus_id),driver:row.driver_name,direction:row.direction,
-      departureTime:hhmm(row.departure_time),arrivalTime:hhmm(row.arrival_time),bookingPeriod:row.period,
-      capacity:row.capacity,standingCapacity:row.standing_capacity,requiresStops:true,dropoffSupported:row.direction==='inbound' && row.sequence_verified,
-      sourceId:row.source_id,sourceVerified:row.verified,stopSequenceVerified:row.sequence_verified,
-      stops:stops.filter(s=>String(s.schedule_id)===String(row.id)).map(s=>({id:String(s.id),stopId:String(s.stop_id),name:s.label,sequence:s.sequence,pickupAllowed:s.pickup_allowed,dropoffAllowed:s.dropoff_allowed,pickupTime:hhmm(s.pickup_time),arrivalTime:hhmm(s.arrival_time)}))}));
+    // Return destinations are choices from this exact variant's known stops,
+    // not an invented ordered return timetable. Existing association IDs keep
+    // booking snapshots/FKs compatible without a migration or new endpoint.
+    const outboundVariants = [...new Set(rows.filter(r => r.direction === 'outbound').map(r => String(r.variant_id)))];
+    const routeStops = outboundVariants.length ? (await db.query(`
+      SELECT ps.*,p.variant_id,s.latitude,s.longitude,s.coordinate_reference
+      FROM transport_pattern_stops ps JOIN transport_patterns p ON p.id=ps.pattern_id
+      JOIN transport_stops s ON s.id=ps.stop_id
+      WHERE p.variant_id=ANY($1::bigint[]) AND p.direction='inbound'
+        AND p.sequence_verified AND ps.pickup_allowed
+      ORDER BY ps.sequence,ps.id`, [outboundVariants])).rows : [];
+    return rows.map(row => {
+      const scheduledStops = stops.filter(s => String(s.schedule_id) === String(row.id)).map(s => ({
+        id:String(s.id),stopId:String(s.stop_id),name:s.label,sequence:s.sequence,
+        pickupAllowed:s.pickup_allowed,dropoffAllowed:s.dropoff_allowed,
+        pickupTime:hhmm(s.pickup_time),arrivalTime:hhmm(s.arrival_time)
+      }));
+      const trip = {id:`schedule:${row.id}`,scheduleId:String(row.id),patternId:String(row.pattern_id),routeId:String(row.route_id),variantId:String(row.variant_id),variantCode:row.variant_code,
+        label:row.label,route:row.variant_name,bus:row.bus_name,busId:String(row.bus_id),driver:row.driver_name,direction:row.direction,
+        departureTime:hhmm(row.departure_time),arrivalTime:hhmm(row.arrival_time),bookingPeriod:row.period,
+        capacity:row.capacity,standingCapacity:row.standing_capacity,requiresStops:true,
+        dropoffSupported:Boolean(row.sequence_verified && (row.direction === 'inbound' || scheduledStops.some(s => s.dropoffAllowed))),
+        sourceId:row.source_id,sourceVerified:row.verified,stopSequenceVerified:row.sequence_verified,
+        stops:scheduledStops};
+      if (row.direction === 'outbound' && !trip.dropoffSupported && scheduledStops.length === 1) {
+        const campus = scheduledStops[0];
+        if (campus.pickupAllowed && campus.pickupTime) {
+          const seen = new Set([campus.stopId]);
+          const destinations = routeStops.filter(s => {
+            if (String(s.variant_id) !== String(row.variant_id) || seen.has(String(s.stop_id))) return false;
+            seen.add(String(s.stop_id)); return true;
+          }).map(s => ({
+            id:String(s.id),stopId:String(s.stop_id),name:s.label,
+            // All destinations are alternatives after campus, not route order.
+            sequence:campus.sequence + 1,pickupAllowed:false,dropoffAllowed:true,
+            pickupTime:null,arrivalTime:null,sourcePatternId:String(s.pattern_id),
+            latitude:s.latitude,longitude:s.longitude,coordinate_reference:s.coordinate_reference
+          })).sort((a,b) => a.name.localeCompare(b.name));
+          if (destinations.length) {
+            trip.stops = [campus, ...destinations];
+            trip.dropoffSupported = true;
+            trip.returnDestinationsFromRoute = true;
+          }
+        }
+      }
+      return trip;
+    });
   }
   return {
     list,

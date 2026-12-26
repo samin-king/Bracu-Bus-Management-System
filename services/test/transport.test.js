@@ -15,7 +15,7 @@ import { createTransportService } from '../src/services/transportService.js';
 import { bookingWindow } from '../src/services/bookingRules.js';
 const require=createRequire(import.meta.url);const {sign}=require('cookie-signature');
 const data=JSON.parse(await readFile(new URL('../../database/seeds/bracu-2026-10-03.json',import.meta.url),'utf8'));
-async function setup(t) {
+async function setup(t, { now = '2030-01-02T05:00:00+06:00' } = {}) {
   const db=new PGlite();let tail=Promise.resolve();
   const acquire=async()=>{let release;const previous=tail;tail=new Promise(r=>{release=r;});await previous;return release;};
   const pool={async query(...args){const release=await acquire();try{return await db.query(...args);}finally{release();}},async connect(){const release=await acquire();return {query:(...args)=>db.query(...args),release};}};
@@ -27,7 +27,7 @@ async function setup(t) {
   const config={frontendUrl:'http://test.local',callbackUrl:'http://test.local/api/auth/google/callback',domain:'g.bracu.ac.bd',secret:'transport-test-secret-more-than-32-characters',cookieName:'sid',ttlMs:3600000,secure:false};
   const store=new session.MemoryStore();const cookies=[];
   for(const u of users){const sid=randomUUID();await new Promise(r=>store.set(sid,{cookie:{maxAge:3600000},userId:u.id,authExpiresAt:Date.now()+3600000},r));cookies.push('sid='+encodeURIComponent('s:'+sign(sid,config.secret)));}
-  const app=createApp({config,pool,store,tripCatalog:createBookingTripCatalog(pool, {}),clock:()=>new Date('2030-01-02T05:00:00+06:00')});
+  const app=createApp({config,pool,store,tripCatalog:createBookingTripCatalog(pool, {}),clock:()=>new Date(now)});
   const service=createTransportService({pool});
   const get=(path,who=1)=>request(app).get(path).set('Cookie',cookies[who]);
   const write=(method,path,body,who=0)=>request(app)[method](path).set('Cookie',cookies[who]).set('Origin',config.frontendUrl).send(body);
@@ -174,4 +174,84 @@ test('saved-route endpoints use the session owner, enforce one preference and re
  assert.equal((await s.get('/api/student/saved-route/ready').expect(200)).body.booking,null);
  await s.write('delete','/api/student/saved-route',{},1).expect(200);
  await s.get('/api/student/saved-route').expect(200,null);
+});
+
+
+test('all return variants expose only their own known destinations without altering source patterns', async t => {
+  const s = await setup(t, {now:'2030-01-02T15:25:00+06:00'});
+  const before = (await s.pool.query('SELECT COUNT(*) AS count FROM transport_pattern_stops')).rows[0].count;
+  const returnVariants = data.variants.filter(v => data.outbound.some(row => row.variantCode === v.code));
+  for (const variant of returnVariants) {
+    const outbound = s.schedules.find(row => row.variant_code === variant.code && row.direction === 'outbound' && row.period === 'evening' && row.source_key !== '03-A-outbound-evening-2');
+    const routes = await s.service.routes();
+    const route = routes.find(row => row.variant_code === variant.code);
+    if (!route.verified) await s.service.verifyVariant(s.users[0].id, route.variant_id, {reference:'Test fixture route verification'});
+    await s.ready(outbound.source_key, {verificationReference:'Test fixture schedule verification'});
+  }
+  const trips = (await s.get('/api/student/trips?date=2030-01-02').expect(200)).body;
+  assert.equal(trips.length, returnVariants.length);
+  for (const trip of trips) {
+    const variant = data.variants.find(v => v.code === trip.variantCode);
+    const expected = [...new Set(variant.stops.filter(stop => !stop.arrival).map(stop => stop.name))].sort();
+    assert.deepEqual(trip.stops.filter(stop => stop.dropoffAllowed).map(stop => stop.name).sort(), expected);
+    assert.equal(trip.dropoffSupported, true);
+    assert.equal(trip.returnDestinationsFromRoute, true);
+    assert.equal(trip.stopSequenceVerified, false);
+    assert.equal(trip.stops.filter(stop => stop.pickupAllowed).length, 1);
+    assert.equal(trip.stops[0].name, 'BRAC University');
+    for (const destination of trip.stops.slice(1)) {
+      assert.equal(destination.pickupTime, null);
+      assert.equal(destination.arrivalTime, null);
+      assert.equal(destination.pickupAllowed, false);
+    }
+    const availability = (await s.get(`/api/student/trips/${trip.id}/seats?date=2030-01-02`).expect(200)).body;
+    assert.deepEqual(availability.trip.stops, trip.stops);
+    const original = await s.service.pattern(trip.patternId);
+    assert.equal(original.stops.length, 1);
+    assert.equal(original.sequence_verified, false);
+  }
+  assert.equal((await s.pool.query('SELECT COUNT(*) AS count FROM transport_pattern_stops')).rows[0].count, before);
+});
+
+test('return booking requires same-variant destination, persists history/details, preserves capacity and cancellation', async t => {
+  const s = await setup(t, {now:'2030-01-02T15:25:00+06:00'});
+  await s.ready('01-A-outbound-evening-1');
+  await s.ready('02-A-outbound-evening-1');
+  const trips = (await s.get('/api/student/trips?date=2030-01-02').expect(200)).body;
+  const trip = trips.find(trip => trip.variantCode === '01-A');
+  const other = trips.find(trip => trip.variantCode === '02-A');
+  const input = {tripId:trip.id,travelDate:'2030-01-02',seatNumber:19,standing:false,pickupStopId:trip.stops[0].id,dropoffStopId:trip.stops.at(-1).id};
+  for (const body of [
+    {...input,dropoffStopId:null}, {...input,pickupStopId:null},
+    {...input,dropoffStopId:other.stops.at(-1).id}, {...input,dropoffStopId:trip.stops[0].id},
+    {...input,pickupStopId:trip.stops.at(-1).id}, {...input,dropoffStopId:'99999999'},
+  ]) await s.write('post','/api/student/bookings',body,1).expect(400);
+  const booking = (await s.write('post','/api/student/bookings',input,1).expect(201)).body;
+  assert.equal(booking.trip_snapshot.pickup.name, 'BRAC University');
+  assert.equal(booking.trip_snapshot.dropoff.name, trip.stops.at(-1).name);
+  assert.equal(String(booking.dropoff_stop_id), input.dropoffStopId);
+  const details = (await s.get(`/api/student/bookings/${booking.id}`).expect(200)).body;
+  assert.equal(details.trip_snapshot.dropoff.name, booking.trip_snapshot.dropoff.name);
+  const history = (await s.get('/api/student/bookings').expect(200)).body;
+  assert.equal(String(history.find(b => b.id === booking.id).dropoff_stop_id), input.dropoffStopId);
+  // Different destinations cannot resell the same seat on a trip.
+  await s.write('post','/api/student/bookings',{...input,dropoffStopId:trip.stops[1].id},1).expect(409);
+  const availability = (await s.get(`/api/student/trips/${trip.id}/seats?date=2030-01-02`).expect(200)).body;
+  assert.equal(availability.seats.find(seat => seat.number === 19).state, 'Booked');
+  const cancelled = (await s.write('post',`/api/student/bookings/${booking.id}/cancel`,{},1).expect(200)).body;
+  assert.equal(cancelled.status, 'cancelled');
+  assert.equal(cancelled.trip_snapshot.dropoff.name, booking.trip_snapshot.dropoff.name);
+  const standing = (await s.write('post','/api/student/bookings',{...input,tripId:other.id,seatNumber:null,standing:true,pickupStopId:other.stops[0].id,dropoffStopId:other.stops[1].id},1).expect(201)).body;
+  assert.equal(standing.standing, true);
+
+});
+
+test('return destination support does not bypass the server booking window', async t => {
+  const s = await setup(t);
+  await s.ready('01-A-outbound-evening-1');
+  const trip = (await s.get('/api/student/trips?date=2030-01-02').expect(200)).body[0];
+  assert.equal(trip.bookingOpen, false);
+  const response = await s.write('post','/api/student/bookings',{tripId:trip.id,travelDate:'2030-01-02',seatNumber:19,pickupStopId:trip.stops[0].id,dropoffStopId:trip.stops[1].id},1).expect(409);
+  assert.equal(response.body.error, 'booking_window_closed');
+  assert.equal((await s.get('/api/student/bookings').expect(200)).body.length, 0);
 });

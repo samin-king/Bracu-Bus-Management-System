@@ -1,3 +1,4 @@
+import { bookingDirection } from '../src/services/bookingDirection.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +12,7 @@ import { createTripCatalog } from '../src/services/tripCatalog.js';
 import { windowOpen } from '../src/services/bookingRules.js';
 const config = { frontendUrl: 'http://localhost:5173', callbackUrl: 'http://localhost:3000/api/auth/google/callback', domain: 'g.bracu.ac.bd', secret: 'member2-test-session-secret-over-32-characters', cookieName: 'sid', ttlMs: 3600000, secure: false };
 const date = '2030-01-02';
-const trips = Array.from({ length: 6 }, (_, i) => ({ id: `trip-${i}`, bus: `Bus ${i}`, route: 'Campus → City', departureTime: '14:00', capacity: i === 5 ? 28 : 37, standingCapacity: 2 }));
+const trips = Array.from({ length: 6 }, (_, i) => ({ id: `trip-${i}`, bus: `Bus ${i}`, route: 'Campus → City', direction:'outbound', departureTime: '14:00', capacity: i === 5 ? 28 : 37, standingCapacity: 2 }));
 const migration = async (db, name) => {
   const sql = await readFile(new URL(`../../database/migrations/${name}`, import.meta.url), 'utf8');
   if (db.exec) await db.exec(sql); else await db.query(sql);
@@ -99,20 +100,32 @@ test('Dhaka window boundaries and previous-day morning openings', () => {
     assert.equal(windowOpen(trip, date, end), false);
   }
 });
-test('four-trip limit, ownership, cancellation and released seat', async t => {
-  const s = await setup(t);
-  const bookings = [];
-  for (let i = 0; i < 4; i++) bookings.push((await s.book({ tripId: `trip-${i}` }).expect(201)).body);
-  await s.book({ tripId: 'trip-4' }).expect(409);
-  await s.post(`/bookings/${bookings[0].id}/cancel`, {}, 1).expect(403);
-  await s.post(`/bookings/${bookings[0].id}/cancel`).expect(200);
-  await s.post(`/bookings/${bookings[0].id}/cancel`).expect(409);
-  await s.book({}, 1).expect(201);
-  await s.book({ tripId: 'trip-4' }).expect(201);
-  assert.equal((await s.get('/bookings')).body.filter(b => b.section === 'Cancelled').length, 1);
-  s.setNow('2030-01-02T14:00:00+06:00');
-  await s.post(`/bookings/${bookings[1].id}/cancel`).expect(409);
-  assert.equal((await s.get('/bookings')).body.filter(b => b.section === 'Past').length, 4);
+test('one confirmed ticket per travel date and direction across buses/routes; cancellation and new dates remain valid', async t => {
+  const catalog=trips.map((trip,i)=>({...trip,direction:i<3?'inbound':'outbound',route:i<3?'City to Campus':'Campus to City',departureTime:i===0?'06:30':i<3?'08:30':'14:00'}));
+  const s=await setup(t,false,catalog);s.setNow('2030-01-02T05:00:00+06:00');
+  const incoming=(await s.book({tripId:'trip-0'}).expect(201)).body;
+  assert.equal(incoming.travel_date,date);
+  s.setNow('2030-01-02T07:00:00+06:00');
+  assert.equal((await s.book({tripId:'trip-1',direction:'outbound',student_id:s.users[1].id}).expect(409)).body.error,'to_campus_daily_limit');
+  assert.equal((await s.book({tripId:'trip-2'}).expect(409)).body.error,'to_campus_daily_limit');
+  const locked=(await s.get(`/trips/trip-1/seats?date=${date}`).expect(200)).body;
+  assert.equal(locked.directionBookingAllowed,false); assert.equal(locked.directionBookingError,'to_campus_daily_limit');
+  assert.ok(locked.seats.every(seat=>!seat.selectable));
+  await s.book({tripId:'trip-1',standing:true,seatNumber:null},1).expect(201);
+  s.setNow('2030-01-02T11:00:00+06:00');
+  const outgoing=(await s.book({tripId:'trip-3'}).expect(201)).body;
+  assert.equal((await s.book({tripId:'trip-4'}).expect(409)).body.error,'from_campus_daily_limit');
+  await s.post(`/bookings/${outgoing.id}/cancel`,{},1).expect(403);
+  const cancelled=(await s.post(`/bookings/${outgoing.id}/cancel`).expect(200)).body;
+  assert.equal(cancelled.travel_date,date);
+  await s.post(`/bookings/${outgoing.id}/cancel`).expect(409);
+  await s.book({tripId:'trip-4'}).expect(201);
+  const available=(await s.get(`/trips/trip-3/seats?date=${date}`,1)).body;
+  assert.equal(available.seats[18].state,'Available');
+  s.setNow('2030-01-02T21:30:00+06:00');
+  await s.book({tripId:'trip-0',travelDate:'2030-01-03'}).expect(201);
+  const history=(await s.get('/bookings').expect(200)).body;
+  assert.equal(history.filter(b=>b.status==='confirmed'&&b.travel_date===date).length,2);
 });
 test('gender restrictions and standing capacity are enforced using stored profile', async t => {
   const s = await setup(t);
@@ -150,11 +163,10 @@ test('simultaneous booking requests yield one success and one conflict (embedded
   assert.deepEqual(results.map(r => r.status).sort(), [201, 409]);
   assert.equal(Number((await s.db.query("SELECT count(*) FROM bookings WHERE status='confirmed'")).rows[0].count), 1);
 });
-test('database trigger rejects a fifth confirmed trip outside the API', async t => {
-  const s = await setup(t);
-  for (let i = 0; i < 4; i++) await s.book({ tripId: `trip-${i}` }).expect(201);
-  await assert.rejects(s.db.query(`INSERT INTO bookings(student_id,trip_id,travel_date,departure_at,trip_snapshot,capacity,seat_number)
-    VALUES($1,'external-trip',$2,'2030-01-02T08:00:00Z','{}',37,19)`, [s.users[0].id, date]), error => error.code === 'P0001');
+test('existing database trigger retains its four-ticket defensive backstop for external writes', async t => {
+  const s=await setup(t);
+  for(let i=0;i<4;i++) await s.db.query(`INSERT INTO bookings(student_id,trip_id,travel_date,departure_at,trip_snapshot,capacity,seat_number) VALUES($1,$2,$3,'2030-01-02T08:00:00Z',$4,37,19)`,[s.users[0].id,`external-${i}`,date,JSON.stringify(trips[i])]);
+  await assert.rejects(s.db.query(`INSERT INTO bookings(student_id,trip_id,travel_date,departure_at,trip_snapshot,capacity,seat_number) VALUES($1,'external-fifth',$2,'2030-01-02T08:00:00Z','{}',37,19)`,[s.users[0].id,date]),error=>error.code==='P0001');
 });
 test('standing capacity cannot be exceeded by simultaneous male requests', async t => {
   const s = await setup(t);
@@ -169,8 +181,8 @@ test('real PostgreSQL independent-connection seat race and daily-limit race', { 
   // Clear only this test's isolated schema records, then race five trips.
   await s.db.query('DELETE FROM bookings');
   const many = await Promise.all(Array.from({ length: 5 }, (_, i) => s.book({ tripId: `trip-${i}` })));
-  assert.equal(many.filter(r => r.status === 201).length, 4);
-  assert.equal(many.filter(r => r.status === 409).length, 1);
+  assert.equal(many.filter(r => r.status === 201).length, 1);
+  assert.equal(many.filter(r => r.status === 409).length, 4);
 });
 test('Member 1 OAuth callback session can immediately use Member 2', async t => {
   const s = await setup(t), agent = request.agent(s.app);
@@ -196,7 +208,7 @@ test('female reserved seats, normal seats and trusted gender work together',asyn
  assert.equal((await s.get(`/trips/trip-0/seats?date=${date}`).expect(200)).body.femaleReservedSeats,18);
  await s.book({seatNumber:18,gender:'male'}).expect(201);
  await s.book({seatNumber:19},1).expect(201);
- await s.book({tripId:'trip-1',seatNumber:20}).expect(201);
+ assert.equal((await s.book({tripId:'trip-1',seatNumber:20}).expect(409)).body.error,'from_campus_daily_limit');
  const reserved=(await s.get(`/trips/trip-0/seats?date=${date}`,1).expect(200)).body.seats[17];assert.equal(reserved.state,'Booked');assert.equal(reserved.selectable,false);
 });
 
@@ -214,10 +226,10 @@ test('standing uses trusted gender, stays in history and cancellation releases c
  await s.book({standing:true,seatNumber:null},1).expect(201);
 });
 
-test('standing obeys unchanged booking windows, travel-date validation and four-trip limit',async t=>{
+test('standing obeys unchanged windows and the one-ticket direction limit',async t=>{
  const s=await setup(t);
- for(let i=0;i<4;i++)await s.book({tripId:`trip-${i}`,standing:true,seatNumber:null},1).expect(201);
- assert.equal((await s.book({tripId:'trip-4',standing:true,seatNumber:null},1).expect(409)).body.error,'daily_booking_limit');
+ await s.book({tripId:'trip-0',standing:true,seatNumber:null},1).expect(201);
+ assert.equal((await s.book({tripId:'trip-4',standing:true,seatNumber:null},1).expect(409)).body.error,'from_campus_daily_limit');
  const first=(await s.get('/bookings',1).expect(200)).body.find(b=>b.trip_id==='trip-0');await s.post(`/bookings/${first.id}/cancel`,{},1).expect(200);
  await s.book({tripId:'trip-4',standing:true,seatNumber:null},1).expect(201);
  await s.book({travelDate:'2030-02-30',standing:true,seatNumber:null},1).expect(400);
@@ -263,9 +275,9 @@ test('unverified stored gender cannot bypass booking; saving profile updates ser
  const patch=gender=>request(s.app).patch('/api/student/profile').set('Cookie',s.cookies[2]).set('Origin',config.frontendUrl).send({gender});
  await patch('female').expect(200);let current=(await s.get(`/trips/trip-0/seats?date=${date}`,2)).body;
  assert.equal(current.genderKnown,true);assert.equal(current.profileGender,'female');assert.equal(current.seats[0].selectable,true);assert.equal(current.standingEligible,false);
- await s.book({seatNumber:1,gender:'male'},2).expect(201);await s.book({tripId:'trip-1',seatNumber:20},2).expect(201);await s.book({tripId:'trip-2',standing:true,seatNumber:null,gender:'male'},2).expect(403);
+ const reserved=(await s.book({seatNumber:1,gender:'male'},2).expect(201)).body;assert.equal((await s.book({tripId:'trip-1',seatNumber:20},2).expect(409)).body.error,'from_campus_daily_limit');await s.book({tripId:'trip-2',standing:true,seatNumber:null,gender:'male'},2).expect(403);
  await patch('male').expect(200);current=(await s.get(`/trips/trip-2/seats?date=${date}`,2)).body;assert.equal(current.profileGender,'male');assert.equal(current.seats[0].selectable,false);assert.equal(current.standingEligible,true);
- await s.book({tripId:'trip-2',standing:true,seatNumber:null,gender:'female'},2).expect(201);await s.book({tripId:'trip-3',seatNumber:19},2).expect(201);await s.book({tripId:'trip-4',seatNumber:2,gender:'female'},2).expect(403);
+ await s.post(`/bookings/${reserved.id}/cancel`,{},2).expect(200);await s.book({tripId:'trip-2',standing:true,seatNumber:null,gender:'female'},2).expect(201);assert.equal((await s.book({tripId:'trip-3',seatNumber:19},2).expect(409)).body.error,'from_campus_daily_limit');await s.book({tripId:'trip-4',seatNumber:2,gender:'female'},2).expect(403);
 });
 
 test('profile migration preserves known trusted values and leaves missing gender unverified',async()=>{
@@ -280,7 +292,49 @@ test('profile migration preserves known trusted values and leaves missing gender
 
 test('real PostgreSQL profile saves immediately govern booking with the existing session',{skip:!process.env.TEST_DATABASE_URL},async t=>{
  const s=await setup(t,true);const patch=gender=>request(s.app).patch('/api/student/profile').set('Cookie',s.cookies[2]).set('Origin',config.frontendUrl).send({gender});
- await patch('female').expect(200);await s.book({seatNumber:1},2).expect(201);
+ await patch('female').expect(200);const reserved=(await s.book({seatNumber:1},2).expect(201)).body;
  await patch('male').expect(200);assert.equal((await s.get('/profile',2).expect(200)).body.gender,'male');
- await s.book({tripId:'trip-1',seatNumber:2,gender:'female'},2).expect(403);await s.book({tripId:'trip-1',standing:true,seatNumber:null},2).expect(201);
+ await s.book({tripId:'trip-1',seatNumber:2,gender:'female'},2).expect(403);assert.equal((await s.book({tripId:'trip-1',standing:true,seatNumber:null},2).expect(409)).body.error,'from_campus_daily_limit');await s.post(`/bookings/${reserved.id}/cancel`,{},2).expect(200);await s.book({tripId:'trip-1',standing:true,seatNumber:null},2).expect(201);
+});
+
+
+test('direction comes from trusted catalog fields, never bus departure time', () => {
+  assert.equal(bookingDirection({direction:'inbound',departureTime:'17:00'}),'inbound');
+  assert.equal(bookingDirection({origin:'City',destination:'BRAC University (Merul Badda)'}),'inbound');
+  assert.equal(bookingDirection({origin:'BRACU Campus',destination:'Mirpur'}),'outbound');
+  assert.equal(bookingDirection({origin:'Campus',destination:'Campus'}),null);
+  assert.equal(bookingDirection({departureTime:'06:30',route:'Morning route'}),null);
+});
+
+test('missing direction cannot bypass daily limits with a client-supplied direction', async t => {
+  const {direction,...unknown}=trips[0];
+  const s=await setup(t,false,[unknown]);
+  const availability=(await s.get(`/trips/trip-0/seats?date=${date}`).expect(200)).body;
+  assert.equal(availability.directionBookingAllowed,false);
+  assert.equal((await s.book({direction:'outbound'}).expect(409)).body.error,'trip_direction_unavailable');
+});
+
+test('historical direction is resolved from the current catalog or safely blocks ambiguous records', async t => {
+  const s=await setup(t);
+  const ticket=(await s.book().expect(201)).body;
+  await s.db.query("UPDATE bookings SET trip_snapshot=trip_snapshot-'direction' WHERE id=$1",[ticket.id]);
+  assert.equal((await s.book({tripId:'trip-1'}).expect(409)).body.error,'from_campus_daily_limit');
+  await s.db.query("UPDATE bookings SET trip_id='retired-trip' WHERE id=$1",[ticket.id]);
+  assert.equal((await s.book({tripId:'trip-1'}).expect(409)).body.error,'existing_booking_direction_unavailable');
+});
+
+for(const real of [false,true]) test(`${real?'real PostgreSQL':'embedded PostgreSQL'} concurrent requests cannot exceed one ticket per direction`, {skip:real&&!process.env.TEST_DATABASE_URL}, async t => {
+  const catalog=trips.slice(0,4).map((trip,i)=>({...trip,direction:i<2?'inbound':'outbound'}));
+  const s=await setup(t,real,catalog);
+  const results=await Promise.all(catalog.map(trip=>s.book({tripId:trip.id})));
+  assert.equal(results.filter(r=>r.status===201).length,2);
+  assert.equal(results.filter(r=>r.status===409).length,2);
+  const history=(await s.get('/bookings').expect(200)).body;
+  assert.deepEqual(history.map(b=>b.trip_snapshot.direction).sort(),['inbound','outbound']);
+  assert.ok(history.every(b=>b.travel_date===date));
+  const booked=history[0];
+  const detail=(await s.get(`/bookings/${booked.id}`).expect(200)).body;
+  assert.equal(detail.travel_date,date);
+  const cancelled=(await s.post(`/bookings/${booked.id}/cancel`).expect(200)).body;
+  assert.equal(cancelled.travel_date,date);
 });

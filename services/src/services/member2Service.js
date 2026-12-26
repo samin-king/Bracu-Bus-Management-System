@@ -1,22 +1,24 @@
+import { directionBookingPolicy } from './bookingDirection.js';
 import { Member2Error, categories, validDate, departureAt, bookingWindow, windowOpen, validateSeat, femaleReservedSeatCount } from './bookingRules.js';
 const idValue = id => {
   if (!/^[1-9]\d{0,17}$/.test(String(id))) throw new Member2Error('invalid_id');
   return String(id);
 };
 const legacyComplaint = row => ({...row,status:({pending:'Pending',in_review:'In Review',resolved:'Resolved',rejected:'Rejected'})[row.status]||row.status});
-const dateText = value => value instanceof Date ? value.toISOString().slice(0, 10) : value;
+const dateText = value => value instanceof Date ? `${value.getFullYear()}-${String(value.getMonth()+1).padStart(2,'0')}-${String(value.getDate()).padStart(2,'0')}` : value;
 function present(row, now) {
   return { ...row, travel_date: dateText(row.travel_date), section: row.status === 'cancelled' ? 'Cancelled' : new Date(row.departure_at) <= now ? 'Past' : 'Upcoming' };
 }
 export function createMember2Service({ pool, tripCatalog, clock = () => new Date() }) {
-  async function tripFor(id, date, db = pool) {
+  async function tripFor(id, date, db = pool, catalog) {
     validDate(date);
-    const trip = (await tripCatalog.list(date, { db })).find(t => t.id === id);
+    const trip = (catalog ?? await tripCatalog.list(date, { db })).find(t => t.id === id);
     if (!trip) throw new Member2Error('trip_not_found', 404);
     return trip;
   }
   async function owned(db, table, id, studentId) {
-    const row = (await db.query(`SELECT * FROM ${table} WHERE id = $1`, [idValue(id)])).rows[0];
+    const projection = table === 'bookings' ? '*,travel_date::text AS travel_date' : '*';
+    const row = (await db.query(`SELECT ${projection} FROM ${table} WHERE id = $1`, [idValue(id)])).rows[0];
     if (!row) throw new Member2Error('not_found', 404);
     if (String(row.student_id) !== String(studentId)) throw new Member2Error('forbidden', 403);
     return row;
@@ -51,18 +53,21 @@ export function createMember2Service({ pool, tripCatalog, clock = () => new Date
       return (await tripCatalog.list(date)).map(trip => ({ ...trip, ...bookingWindow(trip, date), bookingOpen: windowOpen(trip, date, clock()) }));
     },
     async seats(studentId, tripId, date) {
-      const trip = await tripFor(tripId, date);
+      validDate(date);
+      const catalog = await tripCatalog.list(date);
+      const trip = await tripFor(tripId, date, pool, catalog);
+      const policy = await directionBookingPolicy(pool, studentId, date, trip, catalog);
       const profile=(await pool.query('SELECT gender,gender_verified FROM users WHERE id = $1',[studentId])).rows[0];
       const gender=profile?.gender_verified?profile.gender:null;
       const rows = (await pool.query("SELECT seat_number, standing FROM bookings WHERE trip_id=$1 AND travel_date=$2 AND status='confirmed'", [tripId, date])).rows;
       const reservedCount=femaleReservedSeatCount(trip.capacity);
       const remainingStanding=Math.max(0,(trip.standingCapacity||0)-rows.filter(b=>b.standing).length);
-      return { profileGender:gender, genderVerified:Boolean(gender), femaleReservedSeats:reservedCount, standingRemaining:remainingStanding, trip, bookingOpen: windowOpen(trip, date, clock()), genderKnown: Boolean(gender), standingEligible: gender === 'male', standingCapacity: trip.standingCapacity || 0,
-        standingAvailable: gender === 'male' ? remainingStanding : 0,
+      return { directionBookingAllowed:policy.allowed, directionBookingError:policy.error, profileGender:gender, genderVerified:Boolean(gender), femaleReservedSeats:reservedCount, standingRemaining:remainingStanding, trip, bookingOpen: windowOpen(trip, date, clock()), genderKnown: Boolean(gender), standingEligible: gender === 'male', standingCapacity: trip.standingCapacity || 0,
+        standingAvailable: gender === 'male' && policy.allowed ? remainingStanding : 0,
         seats: Array.from({ length: trip.capacity }, (_, i) => {
           const number = i + 1, reserved = number <= reservedCount;
           const booked = rows.some(b => b.seat_number === number);
-          return { number, reserved, state: booked ? 'Booked' : reserved ? 'Reserved' : 'Available', selectable: !booked && (!reserved || gender === 'female') };
+          return { number, reserved, state: booked ? 'Booked' : reserved ? 'Reserved' : 'Available', selectable: policy.allowed && !booked && (!reserved || gender === 'female') };
         }) };
     },
     async book(studentId, input) {
@@ -74,12 +79,14 @@ export function createMember2Service({ pool, tripCatalog, clock = () => new Date
         const user = (await db.query('SELECT gender,gender_verified FROM users WHERE id=$1 FOR UPDATE', [studentId])).rows[0];
         if (!user) throw new Member2Error('unauthenticated', 401);
         if (tripCatalog.lockForBooking) await tripCatalog.lockForBooking(db);
-        const trip = await tripFor(tripId, travelDate, db);
+        validDate(travelDate);
+        const catalog = await tripCatalog.list(travelDate, {db});
+        const trip = await tripFor(tripId, travelDate, db, catalog);
         await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`${tripId}:${travelDate}`]);
         if (!windowOpen(trip, travelDate, clock())) throw new Member2Error('booking_window_closed', 409);
         validateSeat(trip, user.gender_verified?user.gender:null, seatNumber, standing);
-        const count = (await db.query("SELECT count(*) FROM bookings WHERE student_id=$1 AND travel_date=$2 AND status='confirmed'", [studentId, travelDate])).rows[0];
-        if (Number(count.count) >= 4) throw new Member2Error('daily_booking_limit', 409);
+        const policy = await directionBookingPolicy(db, studentId, travelDate, trip, catalog);
+        if (!policy.allowed) throw new Member2Error(policy.error, 409);
         if (standing) {
           const n = (await db.query("SELECT count(*) FROM bookings WHERE trip_id=$1 AND travel_date=$2 AND standing AND status='confirmed'", [tripId, travelDate])).rows[0];
           if (Number(n.count) >= trip.standingCapacity) throw new Member2Error('standing_full', 409);
@@ -88,15 +95,15 @@ export function createMember2Service({ pool, tripCatalog, clock = () => new Date
           const selection = await tripCatalog.bookingSelection(trip, input);
           const snapshot = { ...trip, pickup: selection.pickup, dropoff: selection.dropoff };
           const result = await db.query(`INSERT INTO bookings(student_id,trip_id,travel_date,departure_at,trip_snapshot,capacity,seat_number,standing,schedule_id,pickup_stop_id,dropoff_stop_id)
-            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`, [studentId,tripId,travelDate,departureAt(trip,travelDate),JSON.stringify(snapshot),trip.capacity,standing ? null : seatNumber,standing,trip.scheduleId,selection.pickup.id,selection.dropoff?.id || null]);
+            VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *,travel_date::text AS travel_date`, [studentId,tripId,travelDate,departureAt(trip,travelDate),JSON.stringify(snapshot),trip.capacity,standing ? null : seatNumber,standing,trip.scheduleId,selection.pickup.id,selection.dropoff?.id || null]);
           return present(result.rows[0], clock());
         }
         const result = await db.query(`INSERT INTO bookings(student_id,trip_id,travel_date,departure_at,trip_snapshot,capacity,seat_number,standing)
-          VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [studentId, tripId, travelDate, departureAt(trip, travelDate), JSON.stringify(trip), trip.capacity, standing ? null : seatNumber, standing]);
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *,travel_date::text AS travel_date`, [studentId, tripId, travelDate, departureAt(trip, travelDate), JSON.stringify(trip), trip.capacity, standing ? null : seatNumber, standing]);
         return present(result.rows[0], clock());
       });
     },
-    async bookings(studentId) { return (await pool.query('SELECT * FROM bookings WHERE student_id=$1 ORDER BY departure_at DESC, id DESC', [studentId])).rows.map(r => present(r, clock())); },
+    async bookings(studentId) { return (await pool.query('SELECT *,travel_date::text AS travel_date FROM bookings WHERE student_id=$1 ORDER BY departure_at DESC, id DESC', [studentId])).rows.map(r => present(r, clock())); },
     async booking(studentId, id) { return present(await owned(pool, 'bookings', id, studentId), clock()); },
     async cancel(studentId, id) {
       return transaction(async db => {
@@ -104,7 +111,7 @@ export function createMember2Service({ pool, tripCatalog, clock = () => new Date
         const booking = await owned(db, 'bookings', id, studentId);
         if (booking.status === 'cancelled') throw new Member2Error('already_cancelled', 409);
         if (new Date(booking.departure_at) <= clock()) throw new Member2Error('cancellation_closed', 409);
-        return present((await db.query("UPDATE bookings SET status='cancelled', cancelled_at=NOW() WHERE id=$1 RETURNING *", [id])).rows[0], clock());
+        return present((await db.query("UPDATE bookings SET status='cancelled', cancelled_at=NOW() WHERE id=$1 RETURNING *,travel_date::text AS travel_date", [id])).rows[0], clock());
       });
     },
     async complain(studentId, input) {

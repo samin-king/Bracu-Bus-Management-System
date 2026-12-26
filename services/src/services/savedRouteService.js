@@ -1,3 +1,4 @@
+import {directionBookingDecision} from './bookingDirection.js';
 import {Member2Error,windowOpen} from './bookingRules.js';
 export function createSavedRouteService({pool,tripCatalog,clock=()=>new Date()}) {
  async function get(studentId) {
@@ -23,8 +24,8 @@ export function createSavedRouteService({pool,tripCatalog,clock=()=>new Date()})
     const trips=await tripCatalog.list(travelDate);
     const matches=trips.filter(t=>String(t.variantId)===saved.variantId && windowOpen(t,travelDate,now));
     if(!matches.length)continue;
-    const booked=(await pool.query("SELECT trip_id FROM bookings WHERE student_id=$1 AND travel_date=$2 AND status='confirmed'",[studentId,travelDate])).rows;
-    const trip=matches.find(t=>!booked.some(b=>b.trip_id===t.id));
+    const booked=(await pool.query("SELECT trip_id,trip_snapshot FROM bookings WHERE student_id=$1 AND travel_date=$2 AND status='confirmed'",[studentId,travelDate])).rows;
+    const trip=matches.find(t=>directionBookingDecision(booked,t,trips).allowed);
     if(trip)return {savedRoute:saved,booking:{tripId:trip.id,scheduleId:trip.scheduleId,variantId:saved.variantId,direction:trip.direction,travelDate}};
    }
    return {savedRoute:saved,booking:null};

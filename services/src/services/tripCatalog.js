@@ -1,3 +1,4 @@
+import { bookingDirection } from './bookingDirection.js';
 // Read-only boundary: replace this adapter with Member 3's existing repository
 // when merged. No bus/route/trip schema or management endpoints are introduced.
 export function createTripCatalog(trips = []) {
@@ -13,18 +14,18 @@ export function createTripCatalog(trips = []) {
     }
     ids.add(trip.id);
   }
-  const catalog = structuredClone(trips);
+  const catalog = structuredClone(trips).map(trip => ({...trip,direction:bookingDirection(trip)}));
   return { async list(date) { return structuredClone(catalog.filter(t => !t.dates || t.dates.includes(date))); } };
 }
 
 export function createDatabaseTripCatalog(pool) {
  return {async list(date, {db = pool} = {}) {
-  const {rows}=await db.query(`SELECT t.id::text, b.bus_number AS bus, r.route_name AS route,
+  const {rows}=await db.query(`SELECT t.id::text, b.bus_number AS bus, r.route_name AS route, r.origin, r.destination,
    to_char(t.departure_time,'HH24:MI') AS "departureTime", b.capacity,
    COALESCE(b.standing_capacity,0) AS "standingCapacity"
    FROM trips t JOIN buses b ON b.id=t.bus_id JOIN routes r ON r.id=t.route_id
    WHERE t.travel_date=$1 AND t.status='SCHEDULED'
    AND t.departure_time IN ('06:30','08:30','14:00','17:00') ORDER BY t.departure_time,t.id`,[date]);
-  return rows;
+  return rows.map(trip => ({...trip,direction:bookingDirection(trip)}));
  }};
 }

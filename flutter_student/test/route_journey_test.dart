@@ -53,7 +53,7 @@ class GroupBookings extends SeatFlowApi {
   @override
   Future<Availability> seats(String id, String date) async => Availability({
     'trip': (await trips(date)).firstWhere((t) => t.id == id).json,
-    'bookingOpen': false,
+    'bookingOpen': true,
     'genderKnown': true,
     'standingAvailable': 0,
     'seats': [

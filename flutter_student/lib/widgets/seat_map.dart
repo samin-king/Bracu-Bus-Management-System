@@ -6,9 +6,15 @@ import '../theme/student_theme.dart';
 import 'student_design.dart';
 
 class SeatMap extends StatelessWidget {
-  const SeatMap({super.key, required this.state, this.compact = false});
+  const SeatMap({
+    super.key,
+    required this.state,
+    this.compact = false,
+    this.inline = false,
+    this.showStanding = true,
+  });
   final BookingState state;
-  final bool compact;
+  final bool compact, inline, showStanding;
   Widget legend(String label, Color color) => Row(
     mainAxisSize: MainAxisSize.min,
     children: [
@@ -27,7 +33,12 @@ class SeatMap extends StatelessWidget {
   );
   @override
   Widget build(BuildContext context) {
-    if (compact) return _CompactSeatMap(state: state);
+    if (compact)
+      return _CompactSeatMap(
+        state: state,
+        inline: inline,
+        showStanding: showStanding,
+      );
     final data = state.availability!;
     Widget seatTile(int index) {
       final seat = data.seats[index];
@@ -198,8 +209,13 @@ class SeatMap extends StatelessWidget {
 }
 
 class _CompactSeatMap extends StatelessWidget {
-  const _CompactSeatMap({required this.state});
+  const _CompactSeatMap({
+    required this.state,
+    required this.inline,
+    required this.showStanding,
+  });
   final BookingState state;
+  final bool inline, showStanding;
   @override
   Widget build(BuildContext context) {
     final data = state.availability!;
@@ -283,6 +299,43 @@ class _CompactSeatMap extends StatelessWidget {
       );
     }
 
+    final rows = (data.seats.length / 4).ceil();
+    final minHeight =
+        ((inline ? 56 : 48) *
+                MediaQuery.textScalerOf(context).scale(1).clamp(1, 2))
+            .toDouble();
+    Widget seatRows(double height) {
+      if (rows == 0)
+        return const Center(child: Text('No seats available for this trip.'));
+      return ListView.builder(
+        key: const Key('seat-rows'),
+        shrinkWrap: inline,
+        primary: false,
+        physics: inline ? const NeverScrollableScrollPhysics() : null,
+        padding: EdgeInsets.zero,
+        itemCount: rows,
+        itemBuilder: (context, row) => Padding(
+          padding: EdgeInsets.only(bottom: row == rows - 1 ? 0 : 6),
+          child: SizedBox(
+            height: height,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var col = 0; col < 4; col++) ...[
+                  if (col > 0) SizedBox(width: col == 2 ? 26 : 7),
+                  Expanded(
+                    child: row * 4 + col < data.seats.length
+                        ? seat(row * 4 + col)
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -316,46 +369,22 @@ class _CompactSeatMap extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final rows = (data.seats.length / 4).ceil();
-              if (rows == 0)
-                return const Center(
-                  child: Text('No seats available for this trip.'),
-                );
-              final minHeight =
-                  48 * MediaQuery.textScalerOf(context).scale(1).clamp(1, 2);
-              final height = ((constraints.maxHeight - (rows - 1) * 6) / rows)
-                  .clamp(minHeight, minHeight + 24)
-                  .toDouble();
-              return ListView.builder(
-                padding: EdgeInsets.zero,
-                itemCount: rows,
-                itemBuilder: (context, row) => Padding(
-                  padding: EdgeInsets.only(bottom: row == rows - 1 ? 0 : 6),
-                  child: SizedBox(
-                    height: height,
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var col = 0; col < 4; col++) ...[
-                          if (col > 0) SizedBox(width: col == 2 ? 26 : 7),
-                          Expanded(
-                            child: row * 4 + col < data.seats.length
-                                ? seat(row * 4 + col)
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
+        if (inline)
+          seatRows(minHeight)
+        else
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final height = rows == 0
+                    ? minHeight
+                    : ((constraints.maxHeight - (rows - 1) * 6) / rows)
+                          .clamp(minHeight, minHeight + 24)
+                          .toDouble();
+                return seatRows(height);
+              },
+            ),
           ),
-        ),
-        if (data.standing > 0)
+        if (showStanding && data.standing > 0)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Align(
